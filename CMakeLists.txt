@@ -1,4 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
+
+# STATIC_QT=ON 时使用静态 CRT (/MT) 链接静态 Qt，产出零依赖单文件 exe
+option(STATIC_QT "Link against a static Qt build with static CRT" OFF)
+if(STATIC_QT AND MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 project(PeriodicTable VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -36,6 +43,17 @@ if(WIN32)
 endif()
 
 add_executable(${PROJECT_NAME} ${PROJECT_SOURCES})
+
+# 静态 Qt 需要匹配的静态 CRT；同时清理 /MD（含 AUTOMOC 生成文件）
+if(STATIC_QT AND MSVC)
+    get_target_property(_copts ${PROJECT_NAME} COMPILE_OPTIONS)
+    if(NOT _copts OR _copts MATCHES "NOTFOUND")
+        set(_copts "")
+    endif()
+    list(REMOVE_ITEM _copts "/MD" "-MD" "/MDd" "-MDd" "/MTd")
+    list(APPEND _copts "/MT")
+    set_target_properties(${PROJECT_NAME} PROPERTIES COMPILE_OPTIONS "${_copts}")
+endif()
 
 target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
 
