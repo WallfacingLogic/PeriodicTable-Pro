@@ -44,6 +44,7 @@ void PeriodicTableWidget::setCategoryFilter(quint32 catMask) {
     if (m_catMask == catMask) return;
     m_catMask = catMask;
     m_tableDirty = true;
+    m_cellPixDirty = true;   // dim 状态变化，格子小图需重建
     update();
 }
 
@@ -53,6 +54,8 @@ void PeriodicTableWidget::demoHover(int z) { refreshHover(z); }
 
 void PeriodicTableWidget::rebuildLayout() {
     m_cells.clear();
+    // 清空 Z 索引（m_cells.clear() 后旧指针失效）
+    for (int z = 0; z < 119; ++z) m_cellByZ[z] = nullptr;
     const int marginTop = 26;
     const int marginBottom = 40;
     const int marginX = 8;
@@ -98,6 +101,9 @@ void PeriodicTableWidget::rebuildLayout() {
             cell.rect = cellAt(e.period - 1, e.group - 1);
         }
         m_cells.append(cell);
+        // 建立 Z -> Cell 索引（O(1)）
+        if (cell.z >= 1 && cell.z <= 118)
+            m_cellByZ[cell.z] = &m_cells.last();
     }
 
     for (int period : {6, 7}) {
@@ -120,6 +126,7 @@ void PeriodicTableWidget::rebuildLayout() {
     m_lastHoverRect = QRect();
     m_lastCardRect = QRect();
     m_tableDirty = true;
+    m_cellPixDirty = true;   // 格子尺寸变化，预渲染小图需重建
 }
 
 void PeriodicTableWidget::resizeEvent(QResizeEvent *e) {
@@ -181,6 +188,7 @@ void PeriodicTableWidget::ensureFrame() {
 void PeriodicTableWidget::ensureTableCache() {
     if (m_resizing) return; // 缩放期间不重建昂贵表格缓存
     if (!m_tableDirty && m_tableLogical == size() && !m_tablePix.isNull()) return;
+    ensureCellPix();  // 先建格子小图
     const qreal dpr = devicePixelRatioF();
     m_tablePix = QPixmap(size() * dpr);
     m_tablePix.setDevicePixelRatio(dpr);
@@ -189,11 +197,86 @@ void PeriodicTableWidget::ensureTableCache() {
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::TextAntialiasing, true);
     drawAxisLabels(p);
-    for (const auto &cell : m_cells)
-        drawCell(p, cell, false, cell.z == m_selectedZ);
+    for (int i = 0; i < m_cells.size(); ++i) {
+        const Cell &cell = m_cells[i];
+        const bool sel = cell.z == m_selectedZ;
+        const QPixmap &cp = cell.placeholder ? m_cellPix[i]
+                              : (sel ? m_cellPixSel[i] : m_cellPix[i]);
+        p.drawPixmap(cell.rect.topLeft(), cp);
+    }
     drawLegend(p);
     m_tableLogical = size();
     m_tableDirty = false;
+}
+
+// 预渲染每个格子为独立小图：paint 时只需 drawPixmap，避免重复建路径/渐变/字体
+// dim 态的格子共用一张灰图（所有 dim 格子外观相同），大幅减少显存与渲染量
+void PeriodicTableWidget::ensureCellPix() {
+    if (!m_cellPixDirty && m_cellPix.size() == m_cells.size()) return;
+    const qreal dpr = devicePixelRatioF();
+    const int n = m_cells.size();
+    m_cellPix.resize(n);
+    m_cellPixHover.resize(n);
+    m_cellPixSel.resize(n);
+    m_cellPixSelHover.resize(n);
+
+    // 先建 dim 共用灰图（尺寸 = 当前格子尺寸）
+    {
+        const int side = m_side;
+        const QSize pixSize = QSize((side - 2) * dpr, (side - 2) * dpr);
+        if (m_dimPixSize != pixSize || m_dimPix.isNull()) {
+            m_dimPix = QPixmap(pixSize);
+            m_dimPix.setDevicePixelRatio(dpr);
+            m_dimPix.fill(Qt::transparent);
+            QPainter p(&m_dimPix);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setRenderHint(QPainter::TextAntialiasing, true);
+            // 临时构造一个 dim 的 placeholder 风格格子画灰图
+            Cell tmp;
+            tmp.rect = QRect(0, 0, side - 2, side - 2);
+            tmp.z = 0; tmp.elementIndex = 0; tmp.placeholder = false;
+            // 手绘 dim 外观：低透明度填充 + 虚线框
+            QPainterPath path;
+            path.addRoundedRect(tmp.rect, side / 5, side / 5);
+            p.fillPath(path, QColor(148, 163, 184, 18));
+            p.setPen(QPen(QColor(148, 163, 184, 40), 1.0, Qt::DashLine));
+            p.drawPath(path);
+            m_dimPixSize = pixSize;
+        }
+    }
+
+    for (int i = 0; i < n; ++i) {
+        const Cell &cell = m_cells[i];
+        const QRect r = cell.rect;
+        const int side = m_side;
+        const QSize pixSize = QSize(r.size() * dpr);
+        auto render = [&](bool hover, bool sel) -> QPixmap {
+            QPixmap pm(pixSize);
+            pm.setDevicePixelRatio(dpr);
+            pm.fill(Qt::transparent);
+            QPainter p(&pm);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            p.setRenderHint(QPainter::TextAntialiasing, true);
+            p.translate(-r.topLeft());
+            drawCell(p, cell, hover, sel);
+            return pm;
+        };
+        const ElementData &e = cell.placeholder ? ElementDatabase::elementAt(0) : ElementDatabase::elementAt(cell.elementIndex);
+        const bool dim = !cell.placeholder && ((m_catMask & (quint32(1) << e.categoryIndex)) == 0);
+        if (dim) {
+            // dim 格子四态都共用灰图
+            m_cellPix[i] = m_dimPix;
+            m_cellPixHover[i] = m_dimPix;
+            m_cellPixSel[i] = m_dimPix;
+            m_cellPixSelHover[i] = m_dimPix;
+        } else {
+            m_cellPix[i] = render(false, false);
+            m_cellPixHover[i] = render(true, false);
+            m_cellPixSel[i] = render(false, true);
+            m_cellPixSelHover[i] = render(true, true);
+        }
+    }
+    m_cellPixDirty = false;
 }
 
 int PeriodicTableWidget::hitTest(const QPoint &pt) const {
@@ -204,8 +287,8 @@ int PeriodicTableWidget::hitTest(const QPoint &pt) const {
 }
 
 QRect PeriodicTableWidget::hoverCellRect(int z) const {
-    for (const auto &c : m_cells)
-        if (c.z == z && !c.placeholder) return c.rect;
+    if (z >= 1 && z <= 118 && m_cellByZ[z])
+        return m_cellByZ[z]->rect;
     return QRect();
 }
 
@@ -251,6 +334,7 @@ void PeriodicTableWidget::mousePressEvent(QMouseEvent *e) {
         PTLog::info() << "点击元素 Z=" << z;
         m_selectedZ = z;
         m_tableDirty = true;
+        m_cellPixDirty = false;  // 选中态已有预渲染小图，无需重建
         update();
         emit elementSelected(z);
     }
@@ -435,11 +519,15 @@ void PeriodicTableWidget::paintEvent(QPaintEvent *e) {
     p.drawPixmap(0, 0, m_tablePix);
 
     if (m_hoverZ != 0) {
-        for (const auto &cell : m_cells)
-            if (cell.z == m_hoverZ && !cell.placeholder) {
-                drawCell(p, cell, true, cell.z == m_selectedZ);
-                break;
-            }
+        const Cell *hc = (m_hoverZ >= 1 && m_hoverZ <= 118) ? m_cellByZ[m_hoverZ] : nullptr;
+        if (hc && !hc->placeholder) {
+            // 从预渲染小图取悬停/选中态，避免重走 drawCell
+            int idx = int(hc - m_cells.constData());
+            bool sel = hc->z == m_selectedZ;
+            const QPixmap &cp = sel ? m_cellPixSelHover[idx] : m_cellPixHover[idx];
+            if (!cp.isNull())
+                p.drawPixmap(hc->rect.topLeft(), cp);
+        }
         const QRect cr = hoverCellRect(m_hoverZ);
         if (!cr.isNull()) paintHoverCard(p, hoverCardRect(cr));
     }

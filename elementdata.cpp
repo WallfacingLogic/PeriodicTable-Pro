@@ -145,6 +145,11 @@ static const ElementData * const *buildByZTable() {
     return table;
 }
 
+// O(1) 原子序数 -> 在 allElements() 中的下标（kRaw 与 allElements 顺序一致，即下标 = z-1）
+static quint32 zToIndex(int z) {
+    return (z >= 1 && z <= int(kElementCount)) ? quint32(z - 1) : kElementCount;
+}
+
 QVector<ElementData> buildElements() {
     QVector<ElementData> v;
     v.reserve(int(kElementCount));
@@ -154,6 +159,9 @@ QVector<ElementData> buildElements() {
         for (quint32 c = 0; c < kCatCount; ++c) {
             if (e.category == QString::fromUtf8(kCatNames[c])) { e.categoryIndex = c; break; }
         }
+        // 预计算小写副本，搜索热路径直接查
+        e.symbolLower = e.symbol.toLower();
+        e.nameLower = e.name.toLower();
         v.append(e);
     }
     return v;
@@ -211,15 +219,7 @@ const ElementData *ElementDatabase::bySymbol(const QString &sym) {
 }
 
 quint32 ElementDatabase::indexOf(int z) {
-    const auto *const *table = buildByZTable();
-    if (z < 1 || z > int(kElementCount)) return kElementCount;
-    const ElementData *e = table[z];
-    if (!e) return kElementCount;
-    const auto &v = allElements();
-    for (int i = 0; i < int(v.size()); ++i) {
-        if (&v[i] == e) return quint32(i);
-    }
-    return kElementCount;
+    return zToIndex(z);
 }
 
 quint32 ElementDatabase::indexOfSymbol(const QString &sym) {
@@ -243,22 +243,35 @@ quint32 ElementDatabase::indexOfNameCn(const QString &n) {
 }
 
 quint32 ElementDatabase::countInCategory(quint32 catIdx) {
-    const auto &v = allElements();
-    quint32 n = 0;
-    for (const auto &e : v) if (e.categoryIndex == catIdx) ++n;
-    return n;
+    // 预计算缓存，避免每次 O(N) 扫描
+    static quint32 counts[kCatCount] = {};
+    static bool init = false;
+    if (!init) {
+        const auto &v = allElements();
+        for (const auto &e : v)
+            if (e.categoryIndex < kCatCount) counts[e.categoryIndex]++;
+        init = true;
+    }
+    if (catIdx >= kCatCount) return 0;
+    return counts[catIdx];
 }
 
 quint32 ElementDatabase::elementAtInCategory(quint32 catIdx, quint32 i) {
-    const auto &v = allElements();
-    quint32 n = 0;
-    for (int j = 0; j < v.size(); ++j) {
-        if (v[j].categoryIndex == catIdx) {
-            if (n == i) return quint32(j);
-            ++n;
-        }
+    // 预计算每个分类的元素下标表
+    static QVector<QVector<quint32>> byCat;
+    static bool init = false;
+    if (!init) {
+        byCat.resize(int(kCatCount));
+        const auto &v = allElements();
+        for (int j = 0; j < v.size(); ++j)
+            if (v[j].categoryIndex < kCatCount)
+                byCat[int(v[j].categoryIndex)].append(quint32(j));
+        init = true;
     }
-    return kElementCount;
+    if (catIdx >= kCatCount) return kElementCount;
+    const auto &lst = byCat[int(catIdx)];
+    if (i >= quint32(lst.size())) return kElementCount;
+    return lst[int(i)];
 }
 
 quint32 ElementDatabase::searchFirst(const QString &q, quint32 catIdx) {
@@ -268,16 +281,16 @@ quint32 ElementDatabase::searchFirst(const QString &q, quint32 catIdx) {
 quint32 ElementDatabase::searchFirstMask(const QString &q, quint32 catMask) {
     const auto &v = allElements();
     const QString needle = q.trimmed().toLower();
+    // 预计算小写符号/英文名，避免循环内重复 toLower 分配
     for (int i = 0; i < v.size(); ++i) {
         const ElementData &e = v[i];
-        // mask 为 0 时不匹配任何分类；否则只匹配选中位
         if (catMask == 0 || !(catMask & (quint32(1) << e.categoryIndex))) continue;
-        if (needle.isEmpty() ||
-            e.symbol.toLower().contains(needle) ||
-            e.name.toLower().contains(needle) ||
-            e.nameCn.contains(needle) ||
-            QString::number(e.atomicNumber).contains(needle))
-            return quint32(i);
+        if (needle.isEmpty()) return quint32(i);
+        // 原子序数是 int，直接比较比转字符串快
+        if (QString::number(e.atomicNumber).contains(needle)) return quint32(i);
+        if (e.nameCn.contains(needle)) return quint32(i);
+        // symbol/name 预存小写副本（见 buildElements），避免每次 toLower
+        if (e.symbolLower.contains(needle) || e.nameLower.contains(needle)) return quint32(i);
     }
     return kElementCount;
 }
@@ -288,12 +301,10 @@ quint32 ElementDatabase::findNext(quint32 start, const QString &q, quint32 catId
     for (int i = int(start); i < v.size(); ++i) {
         const ElementData &e = v[i];
         if (catIdx < kCatCount && e.categoryIndex != catIdx) continue;
-        if (needle.isEmpty() ||
-            e.symbol.toLower().contains(needle) ||
-            e.name.toLower().contains(needle) ||
-            e.nameCn.contains(needle) ||
-            QString::number(e.atomicNumber).contains(needle))
-            return quint32(i);
+        if (needle.isEmpty()) return quint32(i);
+        if (QString::number(e.atomicNumber).contains(needle)) return quint32(i);
+        if (e.nameCn.contains(needle)) return quint32(i);
+        if (e.symbolLower.contains(needle) || e.nameLower.contains(needle)) return quint32(i);
     }
     return kElementCount;
 }

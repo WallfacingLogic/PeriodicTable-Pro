@@ -26,6 +26,10 @@ struct ElementData {
     QColor color;             // 用于显示的渐变主色
     quint32 categoryIndex = 0; // 0..9，初始化时按 category 计算
 
+    // 预计算的小写副本，搜索时避免重复 toLower 分配
+    QString symbolLower;
+    QString nameLower;
+
     bool isPlaceholder() const { return atomicNumber == 0; }
 };
 
