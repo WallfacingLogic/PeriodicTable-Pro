@@ -55,13 +55,12 @@ private:
     bool m_tableDirty = true;
     // 每个格子的预渲染小图（含圆角/渐变/高光/边框/文字），尺寸变化时整体重建。
     // paint 时只需 drawPixmap，避免每次重绘都重建 QPainterPath/渐变/字体。
-    // 只有非 dim 态（正常/悬停/选中/选中悬停）和 placeholder 两类，dim 态格子共用一张灰图。
+    // sprite 不含 dim 态：dim 由合成时 setOpacity 低透明度 blit 实现，
+    // 分类切换零 sprite 重建，setCategoryFilter 只标 table 脏。
     QVector<QPixmap> m_cellPix;          // 与 m_cells 同序（正常态 / placeholder）
-    QVector<QPixmap> m_cellPixHover;     // 悬停态（dim 格子与正常态相同）
+    QVector<QPixmap> m_cellPixHover;     // 悬停态
     QVector<QPixmap> m_cellPixSel;       // 选中态
     QVector<QPixmap> m_cellPixSelHover;  // 选中+悬停
-    QPixmap m_dimPix;                    // dim 格子共用灰图（按尺寸缓存）
-    QSize m_dimPixSize;
     bool m_cellPixDirty = true;
     void ensureCellPix();
     // 最近一帧完整合成画面（背景+表格）。缩放期间直接把它拉伸 blit，

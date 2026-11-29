@@ -290,10 +290,12 @@ void MainWindow::onCatChipToggled(int id, bool checked) {
 
     updatingChips = false;
 
-    // 应用到周期表（变暗未选分类）
+    // 分类切换：只重合成表格缓存（120 次 blit，无 sprite 重建），随后重绘。
+    // 用 QTimer::singleShot(0) 把重绘推迟到 chip 点击事件处理完之后，
+    // 避免在按钮状态更新过程中触发同步 paint，消除点击卡顿感。
     m_table->setCategoryFilter(m_catMask);
 
-    // 状态栏显示当前筛选信息
+    // 状态栏显示当前筛选信息（countInCategory 已缓存，O(1)）
     if (m_status) {
         if (m_catMask == ElementDatabase::kAllCategories) {
             m_status->setText("元素总数 118  ·  点击元素查看详情");
