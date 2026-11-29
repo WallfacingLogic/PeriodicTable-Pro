@@ -8,7 +8,7 @@ VER="1.0.5"
 SRC=/tmp/pt-build-src
 QTLIB=/opt/Qt/6.2.4/gcc_64/lib
 QTPLG=/opt/Qt/6.2.4/gcc_64/plugins
-SYSLIB=/usr/lib/x86_64-linux-gnu
+SYSLIB=/lib/x86_64-linux-gnu
 BIN=/tmp/pt-build3/PeriodicTable
 WORK=/tmp/pt-uos-pkg
 NAME="PeriodicTable-${VER}-linux-x64"
@@ -21,15 +21,18 @@ copy_lib() {
   local f="$SYSLIB/$1"
   [ -e "$f" ] || { echo "  skip $1 (not found)"; return 0; }
   local real; real=$(readlink -f "$f")
+  # 关键：soname 也用真实文件副本，不用符号链接。
+  # U 盘一般是 exFAT/FAT32，Windows 不支持 symlink，7-Zip 解压会报"函数不正确"。
+  # 代价是每个 soname 多一份副本（几 MB），换来任何系统解压即用。
   cp -L "$real" "$PKG/lib/$(basename "$real")"
-  ln -sf "$(basename "$real")" "$PKG/lib/$1"
+  cp -L "$real" "$PKG/lib/$1"
 }
 
 echo "=== Qt libraries ==="
 qt_lib() {
   local real; real=$(readlink -f "$QTLIB/$1$2")
   cp -L "$real" "$PKG/lib/$(basename "$real")"
-  ln -sf "$(basename "$real")" "$PKG/lib/$1$2"
+  cp -L "$real" "$PKG/lib/$1$2"
 }
 for m in Core Gui Widgets XcbQpa DBus OpenGL; do qt_lib "libQt6$m" ".so.6"; done
 for m in icui18n icuuc icudata; do qt_lib "lib$m" ".so.56"; done
@@ -63,8 +66,10 @@ for n in \
   liblzma.so.5 \
   libzstd.so.1 \
   libcap.so.2 \
-  libselinux.so.1 \
   libresolv.so.2 ; do
+  # libselinux 故意不打包：focal 的 libselinux.so.1 引用 GLIBC_2.30，
+  # 而 UOS glibc 2.28 上系统自带旧版 libselinux（<=2.28），
+  # 没有任何打包库 NEEDED 它（Qt 不依赖），跳过即可。
   copy_lib "$n"
 done
 
@@ -95,8 +100,10 @@ chmod +x "$PKG/PeriodicTable" "$PKG"/*.sh 2>/dev/null || true
 
 echo "=== verify GLIBC <= 2.28 (all bundled ELF, excluding glibc core) ==="
 fail=0
-for f in "$PKG/PeriodicTable" "$PKG"/lib/* "$PKG"/plugins/platforms/*.so "$PKG"/plugins/imageformats/*.so; do
-  [ -f "$f" ] || continue
+for f in "$PKG/PeriodicTable" "$PKG"/lib/*.so* "$PKG"/plugins/platforms/*.so "$PKG"/plugins/imageformats/*.so; do
+  [ -f "$f" ] || [ -L "$f" ] || continue
+  # 跳过符号链接（已全部替换为真实文件，此处防御性跳过）
+  [ -L "$f" ] && continue
   base=$(basename "$f")
   # glibc 核心库跳过（目标系统自带，内核级别匹配）
   case "$base" in
@@ -111,6 +118,13 @@ for f in "$PKG/PeriodicTable" "$PKG"/lib/* "$PKG"/plugins/platforms/*.so "$PKG"/
 done
 [ "$fail" -eq 0 ] || { echo "GLIBC CHECK FAILED"; exit 1; }
 echo "GLIBC OK (non-glibc-core all <= 2.28)"
+
+echo "=== verify no symlinks remain (Windows/exFAT compatibility) ==="
+symlinks=$(find "$PKG" -type l | wc -l)
+if [ "$symlinks" -gt 0 ]; then
+  echo "FAIL: $symlinks symlinks remain:"; find "$PKG" -type l | head -10; exit 1
+fi
+echo "OK: zero symlinks — safe to extract on Windows/exFAT/FAT32"
 
 echo "=== verify no missing deps (bundled lib first, system fallback for glibc core) ==="
 missing=0
@@ -128,10 +142,12 @@ PT_LOG_FILE=/tmp/pt-cache/app.log QT_QPA_PLATFORM=offscreen LD_LIBRARY_PATH="$PK
   "$PKG/PeriodicTable" --size 1280x720 --screenshot /tmp/pt-cache/smoke.png 2>&1 | tail -5
 [ -s /tmp/pt-cache/smoke.png ] && echo "SMOKE OK" || { echo "SMOKE FAIL"; tail -20 /tmp/pt-cache/app.log 2>/dev/null; exit 1; }
 
-echo "=== package ==="
+echo "=== package (deterministic, no symlinks) ==="
 cd "$WORK"
-tar -czf "/tmp/$NAME.tar.gz" "$NAME"
+# --sort=name + --owner=0 --group=0 --numeric-owner 保证可复现；-h 不跟随链接（已无链接）
+tar --sort=name --owner=0 --group=0 --numeric-owner -czf "/tmp/$NAME.tar.gz" "$NAME"
 ls -lh "/tmp/$NAME.tar.gz"
-echo "lib count: $(ls "$PKG/lib" | wc -l)"
+echo "lib file count: $(ls "$PKG/lib" | wc -l)"
 echo "lib size: $(du -sh "$PKG/lib" | cut -f1)"
+echo "symlinks in tar: $(tar -tvf "/tmp/$NAME.tar.gz" | grep -c '^l' || true)"
 echo "DONE $NAME"
