@@ -4,4 +4,8 @@
         <file>PeriodicTable.ico</file>
         <file>PeriodicTable.png</file>
     </qresource>
+    <qresource prefix="/resources">
+        <file alias="PeriodicTable.ico">PeriodicTable.ico</file>
+        <file alias="PeriodicTable.png">PeriodicTable.png</file>
+    </qresource>
 </RCC>

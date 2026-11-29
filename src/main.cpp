@@ -24,9 +24,16 @@ int main(int argc, char **argv) {
 
     QApplication a(argc, argv);
     a.setStyle("Fusion");
+    // 窗口图标：优先用 .ico（Windows 任务栏/标题栏/Alt+Tab 显示高清多尺寸），
+    // 回退到 qrc 里的 png。exe 自身也嵌入了 IDI_APP_ICON（见 resources/app.rc）
+    // 资源管理器里看到的文件图标。
+#ifdef Q_OS_WIN
+    a.setWindowIcon(QIcon(":/resources/PeriodicTable.ico"));
+#else
     a.setWindowIcon(QIcon(":/resources/PeriodicTable.png"));
+#endif
     a.setApplicationName("PeriodicTable Pro");
-    a.setApplicationVersion("1.0");
+    a.setApplicationVersion("1.0.5");
 
     PTLog::info() << "==== 启动 ====";
     PTLog::info() << "版本" << a.applicationVersion()
@@ -40,7 +47,11 @@ int main(int argc, char **argv) {
                   << "WAYLAND=" << qEnvironmentVariable("WAYLAND_DISPLAY");
 
     MainWindow w;
+#ifdef Q_OS_WIN
+    w.setWindowIcon(QIcon(":/resources/PeriodicTable.ico"));
+#else
     w.setWindowIcon(QIcon(":/resources/PeriodicTable.png"));
+#endif
     const QStringList args = a.arguments();
     // 调试：--size WxH 指定窗口尺寸，验证不同尺寸下的布局
     {
