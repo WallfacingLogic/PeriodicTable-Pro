@@ -20,12 +20,22 @@ C++ / Qt6 桌面应用：118 元素专业数据、现代玻璃拟态 UI、搜索
 ├── resources/              # 图标、qrc 资源、Windows 版本信息
 ├── packaging/
 │   ├── linux/              # Linux 便携包启动器（run.sh / install-user.sh）
-│   ├── scripts/            # Linux 打包脚本（focal chroot 内构建）
-│   └── windows/            # Windows 静态构建脚本
+│   └── scripts/            # Linux 发布脚本（4 个，见下）
+│   └── windows/           # Windows 发布脚本（1 个）
 ├── docs/                   # 文档、发布说明
 ├── tests/                  # 测试
 └── dist/                   # 发布产物（gitignored）
 ```
+
+## 发布脚本（精简后共 5 个）
+
+| 脚本 | 用途 |
+|------|------|
+| `packaging/scripts/release-linux.sh` | Linux 一条龙：chroot 构建 → 打包 → 验证 |
+| `packaging/scripts/chroot-build.sh` | chroot 内编译（gcc-9，供 release-linux 调用） |
+| `packaging/scripts/chroot-package-v105-full.sh` | chroot 内打包 112 个自带库（供 release-linux 调用） |
+| `packaging/scripts/verify.sh` | 独立验证：依赖/GLIBC/渲染冒烟 |
+| `packaging/windows/release-windows.ps1` | Windows 一条龙：配置 → 编译 → 签名 → 打包 |
 
 ## 构建
 
