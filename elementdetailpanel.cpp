@@ -1,4 +1,5 @@
 #include "elementdetailpanel.h"
+#include "applog.h"
 #include <QLabel>
 #include <QGridLayout>
 #include <QFrame>
@@ -210,15 +211,36 @@ ElementDetailPanel::ElementDetailPanel(QWidget *parent) : QWidget(parent) {
     lay->addWidget(scroll, 1);
 }
 
+void ElementDetailPanel::ensureRow(int row) {
+    while (int(m_keyLabels.size()) <= row) {
+        auto *lk = new QLabel(this);
+        lk->setObjectName("propKey");
+        lk->setStyleSheet("color:#8fa3bd; font-size:12px; background:transparent;");
+        lk->setMinimumWidth(60);
+        m_keyLabels.append(lk);
+
+        auto *lv = new QLabel(this);
+        lv->setObjectName("propVal");
+        lv->setStyleSheet("color:#e8eef7; font-size:13px; background:transparent;");
+        lv->setWordWrap(true);
+        lv->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        m_valLabels.append(lv);
+    }
+}
+
 void ElementDetailPanel::clearGrid() {
-    QLayoutItem *it;
-    while ((it = m_grid->takeAt(0))) {
-        if (it->widget()) delete it->widget();
-        delete it;
+    m_usedRows = 0;
+    // 从布局中移除但不删除控件，保留在复用池中；只把本次会用到的行重新 add
+    for (int i = 0; i < int(m_keyLabels.size()); ++i) {
+        m_grid->removeWidget(m_keyLabels[i]);
+        m_grid->removeWidget(m_valLabels[i]);
+        m_keyLabels[i]->hide();
+        m_valLabels[i]->hide();
     }
 }
 
 void ElementDetailPanel::setElement(const ElementData &e) {
+    PTLog::debug() << "详情面板更新: Z=" << e.atomicNumber << e.symbol << e.nameCn;
     m_title->setText(QString("%1 · %2").arg(e.nameCn, e.symbol));
     m_subtitle->setText(QString("第 %1 周期  ·  第 %2 族  ·  %3")
                             .arg(e.period).arg(e.group).arg(e.category));
@@ -227,17 +249,13 @@ void ElementDetailPanel::setElement(const ElementData &e) {
     clearGrid();
     int row = 0;
     auto add = [&](const QString &k, const QString &v) {
-        auto *lk = new QLabel(k, this);
-        lk->setObjectName("propKey");
-        lk->setStyleSheet("color:#8fa3bd; font-size:12px; background:transparent;");
-        lk->setMinimumWidth(60);
-
-        auto *lv = new QLabel(v, this);
-        lv->setObjectName("propVal");
-        lv->setStyleSheet("color:#e8eef7; font-size:13px; background:transparent;");
-        lv->setWordWrap(true);
-        lv->setTextInteractionFlags(Qt::TextSelectableByMouse);
-
+        ensureRow(row);
+        auto *lk = m_keyLabels[row];
+        auto *lv = m_valLabels[row];
+        lk->setText(k);
+        lv->setText(v);
+        lk->show();
+        lv->show();
         m_grid->addWidget(lk, row, 0, Qt::AlignTop | Qt::AlignLeft);
         m_grid->addWidget(lv, row, 1, Qt::AlignTop);
         m_grid->setRowMinimumHeight(row, 26);

@@ -134,6 +134,17 @@ const ElementData kRaw[] = {
 
 const quint32 kElementCount = quint32(sizeof(kRaw) / sizeof(kRaw[0]));
 
+// O(1) 原子序数查表：byZ[z] 指向 kRaw 中 atomicNumber == z 的元素（z 从 1 开始）
+static const ElementData * const *buildByZTable() {
+    static const ElementData *table[kElementCount + 1] = {};
+    for (quint32 i = 0; i < kElementCount; ++i) {
+        const ElementData &e = kRaw[i];
+        if (e.atomicNumber >= 1 && e.atomicNumber <= int(kElementCount))
+            table[e.atomicNumber] = &e;
+    }
+    return table;
+}
+
 QVector<ElementData> buildElements() {
     QVector<ElementData> v;
     v.reserve(int(kElementCount));
@@ -188,9 +199,9 @@ const ElementData &ElementDatabase::elementAt(quint32 idx) {
 }
 
 const ElementData *ElementDatabase::byAtomicNumber(int z) {
-    const auto &v = allElements();
-    for (const auto &e : v) if (e.atomicNumber == z) return &e;
-    return nullptr;
+    const auto *const *table = buildByZTable();
+    if (z < 1 || z > int(kElementCount)) return nullptr;
+    return table[z];
 }
 
 const ElementData *ElementDatabase::bySymbol(const QString &sym) {
@@ -200,8 +211,14 @@ const ElementData *ElementDatabase::bySymbol(const QString &sym) {
 }
 
 quint32 ElementDatabase::indexOf(int z) {
+    const auto *const *table = buildByZTable();
+    if (z < 1 || z > int(kElementCount)) return kElementCount;
+    const ElementData *e = table[z];
+    if (!e) return kElementCount;
     const auto &v = allElements();
-    for (int i = 0; i < v.size(); ++i) if (v[i].atomicNumber == z) return quint32(i);
+    for (int i = 0; i < int(v.size()); ++i) {
+        if (&v[i] == e) return quint32(i);
+    }
     return kElementCount;
 }
 

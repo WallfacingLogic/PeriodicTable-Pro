@@ -52,7 +52,9 @@ echo "==> 安装完成。正在检查运行库与离屏渲染……"
 if "$INSTALLDIR/run.sh" --check; then
   echo "==> 检查通过，可从开始菜单启动『元素周期表』。"
 else
-  echo "==> 检查未通过。请把上面的错误与 $HOME/.cache/periodic-table/launch.log 发来。"
+  echo "==> 检查未通过。请把上面的错误与以下日志发来："
+  echo "    启动日志: $HOME/.cache/periodic-table/launch.log"
+  echo "    应用日志: $HOME/.cache/periodic-table/app.log"
   exit 1
 fi
 echo "终端启动: $BINDIR/PeriodicTable"

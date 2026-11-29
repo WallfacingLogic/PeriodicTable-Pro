@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "elementdata.h"
 #include "glassstyle.h"
+#include "applog.h"
 #include <QLineEdit>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -22,6 +23,7 @@
 #endif
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
+    PTLog::info() << "MainWindow 构造开始";
     setWindowTitle("元素周期表 · Periodic Table Pro");
     resize(1460, 820);
     setMinimumSize(720, 480);   // 允许缩小到更小尺寸而不遮挡
@@ -171,6 +173,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     // default select Hydrogen
     onElementSelected(1);
+    PTLog::info() << "MainWindow 构造完成, 默认选中 H (Z=1)";
 }
 
 void MainWindow::onMaximizeClicked() {
@@ -224,6 +227,7 @@ void MainWindow::demoHover(int z) {
 
 void MainWindow::onElementSelected(int z) {
     if (const ElementData *e = ElementDatabase::byAtomicNumber(z)) {
+        PTLog::debug() << "选中元素 Z=" << z << e->symbol << e->nameCn;
         m_detail->setElement(*e);
         if (m_status)
             m_status->setText(QString("已选 %1 (%2)  ·  Z=%3  ·  %4")
@@ -238,16 +242,21 @@ void MainWindow::onSearch() {
 
 void MainWindow::doSearch() {
     const QString q = m_search->text().trimmed().toLower();
+    PTLog::debug() << "搜索:" << (q.isEmpty() ? QString("(空)") : q) << "mask=0x" << QString::number(m_catMask, 16);
     // 搜索在当前选中的分类掩码范围内进行
     const quint32 idx = ElementDatabase::searchFirstMask(q, m_catMask);
     if (idx < ElementDatabase::elementCount()) {
         const ElementData &e = ElementDatabase::elementAt(idx);
+        PTLog::info() << "搜索命中: Z=" << e.atomicNumber << e.symbol << e.nameCn;
         onElementSelected(e.atomicNumber);
+    } else {
+        PTLog::debug() << "搜索无命中";
     }
 }
 
 void MainWindow::onCatChipToggled(int id, bool checked) {
     if (updatingChips) return;
+    PTLog::debug() << "分类 chip 切换 id=" << id << "checked=" << checked;
     updatingChips = true;
 
     if (id == 99) {

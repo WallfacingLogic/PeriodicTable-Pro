@@ -1,4 +1,5 @@
 #include "periodictablewidget.h"
+#include "applog.h"
 #include <QPainter>
 #include <QPainterPath>
 #include <QMouseEvent>
@@ -8,6 +9,7 @@
 #include <QFontMetrics>
 
 PeriodicTableWidget::PeriodicTableWidget(QWidget *parent) : QWidget(parent) {
+    PTLog::info() << "PeriodicTableWidget 构造";
     setMouseTracking(true);
     setMinimumSize(360, 240);          // 允许随窗口自由缩小
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -20,6 +22,7 @@ PeriodicTableWidget::PeriodicTableWidget(QWidget *parent) : QWidget(parent) {
     m_resizeTimer.setInterval(180);
     connect(&m_resizeTimer, &QTimer::timeout, this, [this]() {
         m_resizing = false;
+        PTLog::debug() << "缩放结束, 触发精绘" << width() << "x" << height();
         m_tableDirty = true;      // 停止缩放后精绘表格
         m_bgDirty = true;         // 重建完整背景光晕
         update();
@@ -121,6 +124,8 @@ void PeriodicTableWidget::rebuildLayout() {
 
 void PeriodicTableWidget::resizeEvent(QResizeEvent *e) {
     Q_UNUSED(e)
+    if (!m_resizing)
+        PTLog::debug() << "开始缩放 ->" << width() << "x" << height();
     beginResizing();
     rebuildLayout();       // 仅重算格子坐标（轻量，无分配大对象）
     // 缩放期间不重建昂贵缓存，直接快速刷新；精绘在 timer 超时后进行
@@ -243,6 +248,7 @@ void PeriodicTableWidget::leaveEvent(QEvent *) { refreshHover(0); }
 void PeriodicTableWidget::mousePressEvent(QMouseEvent *e) {
     const int z = hitTest(e->pos());
     if (z) {
+        PTLog::info() << "点击元素 Z=" << z;
         m_selectedZ = z;
         m_tableDirty = true;
         update();

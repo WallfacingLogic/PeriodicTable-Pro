@@ -31,7 +31,12 @@ private:
     QLabel *m_subtitle = nullptr;
     ElementHeroCard *m_hero = nullptr;
     QGridLayout *m_grid = nullptr;
+    // 属性行标签复用池：避免每次切换元素都 delete/recreate 全部 QLabel
+    QVector<QLabel *> m_keyLabels;
+    QVector<QLabel *> m_valLabels;
+    int m_usedRows = 0;
     void clearGrid();
+    void ensureRow(int row);
 };
 
 #endif

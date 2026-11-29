@@ -3,14 +3,41 @@
 #include <QPixmap>
 #include <QTimer>
 #include <QStringList>
+#include <QSysInfo>
+#include <QDir>
 #include "mainwindow.h"
+#include "applog.h"
+
+// Qt 消息接管：把 qWarning/qCritical 也写进 app.log，方便 Linux 排障
+static void ptMessageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg) {
+    const char *tag = type == QtDebugMsg ? "DBG" : type == QtInfoMsg ? "INF"
+                    : type == QtWarningMsg ? "WRN" : "ERR";
+    PTLog::log(type == QtDebugMsg ? PTLog::Debug : type == QtInfoMsg ? PTLog::Info
+              : type == QtWarningMsg ? PTLog::Warn : PTLog::Error,
+              QString("[qt %1] %2 (%3:%4)").arg(tag, msg,
+                  QString::fromLatin1(ctx.file ? ctx.file : ""), QString::number(ctx.line)));
+}
 
 int main(int argc, char **argv) {
+    PTLog::init();
+    qInstallMessageHandler(ptMessageHandler);
+
     QApplication a(argc, argv);
     a.setStyle("Fusion");
     a.setWindowIcon(QIcon(":/resources/PeriodicTable.png"));
     a.setApplicationName("PeriodicTable Pro");
     a.setApplicationVersion("1.0");
+
+    PTLog::info() << "==== 启动 ====";
+    PTLog::info() << "版本" << a.applicationVersion()
+                  << "Qt" << qVersion()
+                  << "机器" << QSysInfo::prettyProductName()
+                  << "内核" << QSysInfo::kernelVersion();
+    PTLog::info() << "参数:" << a.arguments().join(' ');
+    PTLog::info() << "日志文件:" << PTLog::logFilePath();
+    PTLog::info() << "平台插件:" << qEnvironmentVariable("QT_QPA_PLATFORM")
+                  << "DISPLAY=" << qEnvironmentVariable("DISPLAY")
+                  << "WAYLAND=" << qEnvironmentVariable("WAYLAND_DISPLAY");
 
     MainWindow w;
     w.setWindowIcon(QIcon(":/resources/PeriodicTable.png"));
@@ -29,6 +56,7 @@ int main(int argc, char **argv) {
         }
     }
     w.show();
+    PTLog::info() << "窗口已显示, 尺寸" << w.width() << "x" << w.height();
 
     // 开发自检：--screenshot <path> [--hover Z] 渲染一帧后退出
     const int idx = args.indexOf("--screenshot");
@@ -85,5 +113,8 @@ int main(int argc, char **argv) {
         });
     }
 
-    return a.exec();
+    PTLog::info() << "事件循环退出, 退出码待返回";
+    const int rc = a.exec();
+    PTLog::info() << "==== 正常退出, rc=" << rc << "====";
+    return rc;
 }

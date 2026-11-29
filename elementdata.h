@@ -39,9 +39,9 @@ public:
     static quint32 categoryIndex(const QString &cat);
     static quint32 elementCount();
     static const ElementData &elementAt(quint32 idx);
-    static const ElementData *byAtomicNumber(int z);
+    static const ElementData *byAtomicNumber(int z);   // O(1)：直接按 Z 查表
     static const ElementData *bySymbol(const QString &sym);
-    static quint32 indexOf(int z);
+    static quint32 indexOf(int z);                     // O(1)
     static quint32 indexOfSymbol(const QString &sym);
     static quint32 indexOfName(const QString &n);
     static quint32 indexOfNameCn(const QString &n);

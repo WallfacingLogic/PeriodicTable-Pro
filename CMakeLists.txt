@@ -24,6 +24,8 @@ set(PROJECT_SOURCES
     main.cpp
     mainwindow.cpp
     mainwindow.h
+    applog.cpp
+    applog.h
     elementdata.cpp
     elementdata.h
     periodictablewidget.cpp
@@ -51,8 +53,9 @@ if(STATIC_QT AND MSVC)
         set(_copts "")
     endif()
     list(REMOVE_ITEM _copts "/MD" "-MD" "/MDd" "-MDd" "/MTd")
-    list(APPEND _copts "/MT")
+    list(APPEND _copts "/MT" "/O2" "/Ob2" "/Oi" "/Oy" "/GL")
     set_target_properties(${PROJECT_NAME} PROPERTIES COMPILE_OPTIONS "${_copts}")
+    target_link_options(${PROJECT_NAME} PRIVATE "/LTCG:INCREMENTAL")
 endif()
 
 target_link_libraries(${PROJECT_NAME} PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
@@ -69,7 +72,10 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 
 # 发布优化
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-O2>)
+    target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-O3>)
+    target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-march=native>)
+    target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-flto=auto>)
+    target_link_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-flto=auto>)
 endif()
 
 include(GNUInstallDirs)
