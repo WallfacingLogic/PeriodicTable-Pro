@@ -1,0 +1,7 @@
+<!DOCTYPE RCC>
+<RCC>
+    <qresource prefix="/">
+        <file>PeriodicTable.ico</file>
+        <file>PeriodicTable.png</file>
+    </qresource>
+</RCC>

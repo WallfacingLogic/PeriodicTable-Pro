@@ -31,13 +31,15 @@ x64/
 *.pfx
 *.p12
 *.key
+PeriodicTable.cer
 
 # ---------- 发布包（由 CI / 发布脚本产出，不入库）----------
 *.7z
 *.zip
 *.tar.gz
-linux/PeriodicTable
-linux/SHA256SUMS.txt
+*.deb
+packaging/linux/PeriodicTable
+packaging/linux/SHA256SUMS.txt
 
 # ---------- 系统 / 编辑器 ----------
 .DS_Store
@@ -52,6 +54,5 @@ desktop.ini
 *.tmp
 *.log
 *.png.tmp
-PeriodicTable.cer
 export_*.ps1
 test-*.png

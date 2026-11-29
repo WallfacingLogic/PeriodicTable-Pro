@@ -6,7 +6,7 @@ if(STATIC_QT AND MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-project(PeriodicTable VERSION 1.0.0 LANGUAGES CXX)
+project(PeriodicTable VERSION 1.0.5 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,24 +20,31 @@ endif()
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 
-set(PROJECT_SOURCES
-    main.cpp
-    mainwindow.cpp
-    mainwindow.h
-    applog.cpp
-    applog.h
-    elementdata.cpp
-    elementdata.h
-    periodictablewidget.cpp
-    periodictablewidget.h
-    elementdetailpanel.cpp
-    elementdetailpanel.h
-    glassstyle.cpp
-    glassstyle.h
-    titlebar.cpp
-    titlebar.h
-    resources.qrc
+# ---------- 源码按模块分组 ----------
+set(CORE_SOURCES
+    src/core/applog.cpp
+    src/core/applog.h
+    src/core/elementdata.cpp
+    src/core/elementdata.h
 )
+set(UI_SOURCES
+    src/ui/mainwindow.cpp
+    src/ui/mainwindow.h
+    src/ui/periodictablewidget.cpp
+    src/ui/periodictablewidget.h
+    src/ui/elementdetailpanel.cpp
+    src/ui/elementdetailpanel.h
+    src/ui/glassstyle.cpp
+    src/ui/glassstyle.h
+    src/ui/titlebar.cpp
+    src/ui/titlebar.h
+)
+set(APP_SOURCES
+    src/main.cpp
+    resources/resources.qrc
+)
+
+set(PROJECT_SOURCES ${CORE_SOURCES} ${UI_SOURCES} ${APP_SOURCES})
 
 if(WIN32)
     # Windows 版本信息资源（产品名/版本/版权）
@@ -45,6 +52,14 @@ if(WIN32)
 endif()
 
 add_executable(${PROJECT_NAME} ${PROJECT_SOURCES})
+
+# 头文件搜索路径：各模块目录
+target_include_directories(${PROJECT_NAME} PRIVATE
+    src
+    src/core
+    src/ui
+    resources
+)
 
 # 静态 Qt 需要匹配的静态 CRT；同时清理 /MD（含 AUTOMOC 生成文件）
 if(STATIC_QT AND MSVC)
