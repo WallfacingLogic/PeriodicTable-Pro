@@ -106,9 +106,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_detail = new ElementDetailPanel(this);
     split->addWidget(m_table);
     split->addWidget(m_detail);
-    // 两侧按比例伸缩：表格占约 76%，详情占约 24%，窗口变化时同步缩放
-    split->setStretchFactor(0, 3);
+    // 两侧按比例伸缩：表格占约 70%，详情占约 30%，窗口变化时同步缩放
+    split->setStretchFactor(0, 2);
     split->setStretchFactor(1, 1);
+    // 设置初始宽度：表格 900px，详情 350px（右侧栏默认更宽，便于看清详情）
+    split->setSizes({900, 350});
     split->setCollapsible(0, false);
     split->setCollapsible(1, false);
     content->addWidget(split, 1);
