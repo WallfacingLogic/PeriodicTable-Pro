@@ -41,10 +41,21 @@ void PeriodicTableWidget::setElements(const QVector<ElementData> &els) {
 }
 
 void PeriodicTableWidget::setCategoryFilter(quint32 catMask) {
-    if (m_catMask == catMask) return;
-    m_catMask = catMask;
+    if (m_useClass) { m_classMask = catMask; }
+    else if (m_catMask == catMask) return;
+    else m_catMask = catMask;
     // 只重合成表格缓存（120 次 drawPixmap + 可能带 opacity），
     // 不重建任何 cell sprite —— 分类切换从 O(480 格渲染) 降到 O(120 次 blit)
+    m_tableDirty = true;
+    update();
+}
+
+void PeriodicTableWidget::setFilterMode(bool useClass, quint32 mask) {
+    m_useClass = useClass;
+    if (useClass) m_classMask = mask;
+    else m_catMask = mask;
+    // 切换分类方案时 sprite 需重建（配色从 e.color 换成 classColor）
+    m_cellPixDirty = true;
     m_tableDirty = true;
     update();
 }
@@ -206,7 +217,7 @@ void PeriodicTableWidget::ensureTableCache() {
         // dim 格子用低透明度 blit，sprite 本身不含 dim 态
         if (!cell.placeholder) {
             const ElementData &e = ElementDatabase::elementAt(cell.elementIndex);
-            if ((m_catMask & (quint32(1) << e.categoryIndex)) == 0)
+            if (isDimmed(e.categoryIndex, e.classIndex))
                 p.setOpacity(0.22);
         }
         p.drawPixmap(cell.rect.topLeft(), cp);
@@ -231,8 +242,10 @@ void PeriodicTableWidget::ensureCellPix() {
     m_cellPixSelHover.resize(n);
 
     // 临时把掩码换成全选，让 drawCell 渲染正常态（dim 由合成时 opacity 处理）
-    const quint32 savedMask = m_catMask;
-    const_cast<PeriodicTableWidget*>(this)->m_catMask = ElementDatabase::kAllCategories;
+    // 关键：保持 m_useClass 不变，这样 sprite 颜色按当前分类模式取色（化学/金属性）
+    const quint32 savedMask = m_useClass ? m_classMask : m_catMask;
+    if (m_useClass) const_cast<PeriodicTableWidget*>(this)->m_classMask = ElementDatabase::kAllClasses;
+    else const_cast<PeriodicTableWidget*>(this)->m_catMask = ElementDatabase::kAllCategories;
 
     for (int i = 0; i < n; ++i) {
         const Cell &cell = m_cells[i];
@@ -255,7 +268,8 @@ void PeriodicTableWidget::ensureCellPix() {
         m_cellPixSelHover[i] = render(true, true);
     }
 
-    const_cast<PeriodicTableWidget*>(this)->m_catMask = savedMask;
+    if (m_useClass) const_cast<PeriodicTableWidget*>(this)->m_classMask = savedMask;
+    else const_cast<PeriodicTableWidget*>(this)->m_catMask = savedMask;
     m_cellPixDirty = false;
 }
 
@@ -359,9 +373,10 @@ void PeriodicTableWidget::drawCell(QPainter &p, const Cell &cell, bool hover, bo
     // dim 只影响文字颜色（sprite 渲染时 m_catMask 临时为全选，故此处 dim 恒 false）
     const bool dim = false;
 
-    QColor base = e.color;
+    // 配色：金属性分类模式用独立 classColor，否则用原化学分类 color
+    QColor base = m_useClass ? ElementDatabase::classColor(e.classIndex) : e.color;
     if (hover) base = base.lighter(135);
-    if (sel) base = QColor("#fbbf24");
+    if (sel) base = QColor("#ef4444");  // 选中态用亮红，避免与金属(蓝)/非金属(琥珀)/稀有气体(紫)冲突
 
     QPainterPath path;
     path.addRoundedRect(r, side / 5, side / 5);
@@ -407,14 +422,23 @@ void PeriodicTableWidget::drawLegend(QPainter &p) const {
     const int dot = 8, gap = 5, itemGap = 14;
     int x = m_startX;
     const int y = height() - 18;
-    for (quint32 c = 0; c < ElementDatabase::categoryCount(); ++c) {
+    const quint32 cnt = m_useClass ? ElementDatabase::kClassCount : ElementDatabase::categoryCount();
+    const quint32 mask = activeMask();
+    for (quint32 c = 0; c < cnt; ++c) {
         QColor swatch(148, 163, 184);
-        const quint32 n = ElementDatabase::countInCategory(c);
-        if (n > 0) swatch = ElementDatabase::elementAt(ElementDatabase::elementAtInCategory(c, 0)).color;
-        const QString label = QString("%1 %2").arg(ElementDatabase::categoryName(c)).arg(n);
+        QString label;
+        if (m_useClass) {
+            swatch = ElementDatabase::classColor(c);
+            label = QString("%1 %2").arg(ElementDatabase::className(c))
+                                     .arg(ElementDatabase::countInClass(c));
+        } else {
+            const quint32 n = ElementDatabase::countInCategory(c);
+            if (n > 0) swatch = ElementDatabase::elementAt(ElementDatabase::elementAtInCategory(c, 0)).color;
+            label = QString("%1 %2").arg(ElementDatabase::categoryName(c)).arg(n);
+        }
         const int w = dot + gap + fm.horizontalAdvance(label) + itemGap;
         if (x + w > width() - 8) break;
-        const bool active = ((m_catMask & (quint32(1) << c)) != 0);
+        const bool active = ((mask & (quint32(1) << c)) != 0);
         p.setPen(Qt::NoPen);
         p.setBrush(swatch);
         p.drawEllipse(QRectF(x, y - dot / 2.0 - 2, dot, dot));
@@ -507,7 +531,7 @@ void PeriodicTableWidget::paintEvent(QPaintEvent *e) {
             if (!cp.isNull()) {
                 // dim 分类下的悬停格也用低透明度，与表格一致
                 const ElementData &e = ElementDatabase::elementAt(hc->elementIndex);
-                if ((m_catMask & (quint32(1) << e.categoryIndex)) == 0)
+                if (isDimmed(e.categoryIndex, e.classIndex))
                     p.setOpacity(0.22);
                 p.drawPixmap(hc->rect.topLeft(), cp);
                 p.setOpacity(1.0);

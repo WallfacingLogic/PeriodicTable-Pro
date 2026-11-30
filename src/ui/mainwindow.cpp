@@ -3,6 +3,7 @@
 #include "glassstyle.h"
 #include "applog.h"
 #include <QLineEdit>
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QSplitter>
@@ -15,6 +16,8 @@
 #include <QApplication>
 #include <QStringList>
 #include <QEvent>
+#include <QLayout>
+#include <QLayoutItem>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -69,37 +72,20 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
 
     content->addLayout(top);
 
-    // ---------- category chips row（多选，可横向滚动）----------
-    auto *chipHost = new QWidget(this);
-    chipHost->setObjectName("chipHost");
-    auto *chipRow = new QHBoxLayout(chipHost);
-    chipRow->setContentsMargins(0, 0, 0, 0);
-    chipRow->setSpacing(6);
+    // ---------- category chips row：左侧模式切换 segmented、右侧反选 icon，中间分类 chip ----------
+    m_chipHost = new QWidget(this);
+    m_chipHost->setObjectName("chipHost");
+    m_chipRow = new QHBoxLayout(m_chipHost);
+    m_chipRow->setContentsMargins(0, 0, 0, 0);
+    m_chipRow->setSpacing(6);
     m_catChips = new QButtonGroup(this);
     m_catChips->setExclusive(false); // 允许多选
 
-    auto *allChip = new QPushButton("全部", this);
-    allChip->setObjectName("catChip");
-    allChip->setCheckable(true);
-    allChip->setChecked(true);
-    allChip->setCursor(Qt::PointingHandCursor);
-    m_catChips->addButton(allChip, 99);
-    chipRow->addWidget(allChip);
-
-    for (quint32 c = 0; c < ElementDatabase::categoryCount(); c++) {
-        auto *chip = new QPushButton(ElementDatabase::categoryName(c), this);
-        chip->setObjectName("catChip");
-        chip->setCheckable(true);
-        chip->setChecked(true); // 默认全选，与"全部"一致
-        chip->setCursor(Qt::PointingHandCursor);
-        m_catChips->addButton(chip, (int)c);
-        chipRow->addWidget(chip);
-    }
-    chipRow->addStretch(1);
+    rebuildChips();  // 内部会把模式切换、反选、分类 chip 全按顺序加入 m_chipRow
 
     auto *chipScroll = new QScrollArea(this);
     chipScroll->setObjectName("chipScroll");
-    chipScroll->setWidget(chipHost);
+    chipScroll->setWidget(m_chipHost);
     chipScroll->setWidgetResizable(true);
     chipScroll->setFrameShape(QFrame::NoFrame);
     chipScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -242,9 +228,11 @@ void MainWindow::onSearch() {
 
 void MainWindow::doSearch() {
     const QString q = m_search->text().trimmed().toLower();
-    PTLog::debug() << "搜索:" << (q.isEmpty() ? QString("(空)") : q) << "mask=0x" << QString::number(m_catMask, 16);
-    // 搜索在当前选中的分类掩码范围内进行
-    const quint32 idx = ElementDatabase::searchFirstMask(q, m_catMask);
+    const quint32 mask = m_useClass ? m_classMask : m_catMask;
+    PTLog::debug() << "搜索:" << (q.isEmpty() ? QString("(空)") : q)
+                   << "mask=0x" << QString::number(mask, 16) << "useClass=" << m_useClass;
+    // 搜索在当前选中的分类掩码范围内进行（支持两套分类体系）
+    const quint32 idx = ElementDatabase::searchFirstMaskEx(q, mask, m_useClass);
     if (idx < ElementDatabase::elementCount()) {
         const ElementData &e = ElementDatabase::elementAt(idx);
         PTLog::info() << "搜索命中: Z=" << e.atomicNumber << e.symbol << e.nameCn;
@@ -256,64 +244,240 @@ void MainWindow::doSearch() {
 
 void MainWindow::onCatChipToggled(int id, bool checked) {
     if (updatingChips) return;
-    PTLog::debug() << "分类 chip 切换 id=" << id << "checked=" << checked;
+    PTLog::debug() << "分类 chip 切换 id=" << id << "checked=" << checked << "useClass=" << m_useClass;
     updatingChips = true;
 
+    const quint32 allMask = m_useClass ? ElementDatabase::kAllClasses : ElementDatabase::kAllCategories;
+    quint32 &mask = m_useClass ? m_classMask : m_catMask;
+
     if (id == 99) {
-        // "全部"：勾上则全选所有分类；取消则清空所有分类
-        const quint32 newMask = checked ? ElementDatabase::kAllCategories : 0u;
-        m_catMask = newMask;
+        // "全部"：勾上则全选；取消则清空（清空后视为全选以保证有内容显示）
+        mask = checked ? allMask : allMask;
         for (auto *b : m_catChips->buttons()) {
             const int bid = m_catChips->id(b);
             if (bid == 99) continue;
-            b->setChecked(checked);
+            b->setChecked(true); // 全选时所有子分类都勾选
+        }
+        // "全部"按钮本身保持勾选
+        for (auto *b : m_catChips->buttons()) {
+            const int bid = m_catChips->id(b);
+            if (bid == 99) { b->setChecked(true); break; }
         }
     } else {
-        // 单个分类：按位切换
         const quint32 bit = quint32(1) << id;
-        if (checked) m_catMask |= bit;
-        else m_catMask &= ~bit;
+        const bool wasAllSelected = (mask == allMask);
+        const bool isCurrentlyChecked = (mask & bit) != 0;
 
-        // 无分类选中时，视为"全部"以给出合理视图
-        if (m_catMask == 0) m_catMask = ElementDatabase::kAllCategories;
+        if (wasAllSelected) {
+            // 全选状态下点某个分类 → 仅显示该分类（单选）
+            mask = bit;
+        } else if (isCurrentlyChecked) {
+            // 非全选状态下点已选分类 → 取消该分类
+            mask &= ~bit;
+            if (mask == 0) mask = allMask; // 全不选则回退全选
+        } else {
+            // 非全选状态下点未选分类 → 添加该分类
+            mask |= bit;
+        }
 
-        // 同步各分类 chip 与"全部"的勾选状态
+        // 同步 UI
+        const bool nowAllSelected = (mask == allMask);
         for (auto *b : m_catChips->buttons()) {
             const int bid = m_catChips->id(b);
             if (bid == 99) {
-                b->setChecked(m_catMask == ElementDatabase::kAllCategories);
+                b->setChecked(nowAllSelected);
             } else {
-                b->setChecked((m_catMask & (quint32(1) << bid)) != 0);
+                b->setChecked((mask & (quint32(1) << bid)) != 0);
             }
         }
     }
 
     updatingChips = false;
 
-    // 分类切换：只重合成表格缓存（120 次 blit，无 sprite 重建），随后重绘。
-    // 用 QTimer::singleShot(0) 把重绘推迟到 chip 点击事件处理完之后，
-    // 避免在按钮状态更新过程中触发同步 paint，消除点击卡顿感。
-    m_table->setCategoryFilter(m_catMask);
+    // 分类切换：只重合成表格缓存（不重建 sprite），随后重绘
+    m_table->setCategoryFilter(mask);
 
-    // 状态栏显示当前筛选信息（countInCategory 已缓存，O(1)）
+    // 状态栏显示当前筛选信息
     if (m_status) {
-        if (m_catMask == ElementDatabase::kAllCategories) {
-            m_status->setText("元素总数 118  ·  点击元素查看详情");
+        if (mask == allMask) {
+            m_status->setText(QString("元素总数 118  ·  %1  ·  点击元素查看详情")
+                              .arg(m_useClass ? "金属性分类" : "化学分类"));
         } else {
             int total = 0;
             QStringList names;
-            for (quint32 c = 0; c < ElementDatabase::categoryCount(); c++) {
-                if (m_catMask & (quint32(1) << c)) {
-                    total += (int)ElementDatabase::countInCategory(c);
-                    names << ElementDatabase::categoryName(c);
+            const quint32 cnt = m_useClass ? ElementDatabase::kClassCount : ElementDatabase::categoryCount();
+            for (quint32 c = 0; c < cnt; c++) {
+                if (mask & (quint32(1) << c)) {
+                    total += (int)(m_useClass ? ElementDatabase::countInClass(c)
+                                               : ElementDatabase::countInCategory(c));
+                    names << (m_useClass ? ElementDatabase::className(c) : ElementDatabase::categoryName(c));
                 }
             }
             m_status->setText(QString("已选分类: %1  ·  %2 个元素")
-                              .arg(names.join("、"))
-                              .arg(total));
+                              .arg(names.join("、")).arg(total));
         }
     }
 
-    // 分类变化后，用当前搜索词重新定位
+    doSearch();
+}
+
+void MainWindow::onInvertSelection() {
+    const quint32 allMask = m_useClass ? ElementDatabase::kAllClasses : ElementDatabase::kAllCategories;
+    quint32 &mask = m_useClass ? m_classMask : m_catMask;
+
+    // 反选：当前选中↔未选中互换
+    mask = (~mask) & allMask;
+    if (mask == 0) mask = allMask; // 全不选则回退全选
+
+    updatingChips = true;
+    for (auto *b : m_catChips->buttons()) {
+        const int bid = m_catChips->id(b);
+        if (bid == 99) {
+            b->setChecked(mask == allMask);
+        } else {
+            b->setChecked((mask & (quint32(1) << bid)) != 0);
+        }
+    }
+    updatingChips = false;
+
+    m_table->setCategoryFilter(mask);
+
+    if (m_status) {
+        if (mask == allMask) {
+            m_status->setText(QString("元素总数 118  ·  %1  ·  点击元素查看详情")
+                              .arg(m_useClass ? "金属性分类" : "化学分类"));
+        } else {
+            int total = 0;
+            QStringList names;
+            const quint32 cnt = m_useClass ? ElementDatabase::kClassCount : ElementDatabase::categoryCount();
+            for (quint32 c = 0; c < cnt; c++) {
+                if (mask & (quint32(1) << c)) {
+                    total += (int)(m_useClass ? ElementDatabase::countInClass(c)
+                                               : ElementDatabase::countInCategory(c));
+                    names << (m_useClass ? ElementDatabase::className(c) : ElementDatabase::categoryName(c));
+                }
+            }
+            m_status->setText(QString("已选分类: %1  ·  %2 个元素")
+                              .arg(names.join("、")).arg(total));
+        }
+    }
+    doSearch();
+}
+
+void MainWindow::rebuildChips() {
+    if (!m_chipHost || !m_chipRow) return;
+    // 清空旧 chip
+    updatingChips = true;
+    QLayoutItem *item;
+    while ((item = m_chipRow->takeAt(0)) != nullptr) {
+        if (item->widget()) item->widget()->deleteLater();
+        delete item;
+    }
+
+    // 左侧：模式切换 segmented control（两个紧贴的按钮，单选）
+    auto *modeGroup = new QWidget(m_chipHost);
+    modeGroup->setObjectName("modeGroup");
+    auto *modeLayout = new QHBoxLayout(modeGroup);
+    modeLayout->setContentsMargins(0, 0, 0, 0);
+    modeLayout->setSpacing(0);
+
+    m_modeChemBtn = new QPushButton("化学分类", modeGroup);
+    m_modeChemBtn->setObjectName("modeBtn");
+    m_modeChemBtn->setCheckable(true);
+    m_modeChemBtn->setChecked(!m_useClass);
+    m_modeChemBtn->setCursor(Qt::PointingHandCursor);
+    m_modeChemBtn->setToolTip("10 大类化学分类");
+    connect(m_modeChemBtn, &QPushButton::toggled, this, [this](bool on) {
+        if (on && m_useClass) { m_useClass = false; rebuildChips(); applyMode(); }
+    });
+
+    m_modeClassBtn = new QPushButton("金属性分类", modeGroup);
+    m_modeClassBtn->setObjectName("modeBtn");
+    m_modeClassBtn->setCheckable(true);
+    m_modeClassBtn->setChecked(m_useClass);
+    m_modeClassBtn->setCursor(Qt::PointingHandCursor);
+    m_modeClassBtn->setToolTip("金属/非金属/稀有气体");
+    connect(m_modeClassBtn, &QPushButton::toggled, this, [this](bool on) {
+        if (on && !m_useClass) { m_useClass = true; rebuildChips(); applyMode(); }
+    });
+
+    modeLayout->addWidget(m_modeChemBtn);
+    modeLayout->addWidget(m_modeClassBtn);
+    m_chipRow->addWidget(modeGroup);
+
+    // 分隔
+    auto *sep = new QWidget(m_chipHost);
+    sep->setObjectName("chipSep");
+    sep->setFixedWidth(1);
+    m_chipRow->addWidget(sep);
+
+    // 中间：分类 chip（含"全部"）
+    const quint32 allMask = m_useClass ? ElementDatabase::kAllClasses : ElementDatabase::kAllCategories;
+    const quint32 mask = m_useClass ? m_classMask : m_catMask;
+
+    auto *allChip = new QPushButton("全部", m_chipHost);
+    allChip->setObjectName("catChip");
+    allChip->setCheckable(true);
+    allChip->setChecked(mask == allMask);
+    allChip->setCursor(Qt::PointingHandCursor);
+    allChip->setToolTip("全选 / 全不选");
+    m_catChips->addButton(allChip, 99);
+    m_chipRow->addWidget(allChip);
+
+    const quint32 cnt = m_useClass ? ElementDatabase::kClassCount : ElementDatabase::categoryCount();
+    for (quint32 c = 0; c < cnt; c++) {
+        const QString name = m_useClass ? ElementDatabase::className(c) : ElementDatabase::categoryName(c);
+        auto *chip = new QPushButton(name, m_chipHost);
+        chip->setObjectName("catChip");
+        chip->setCheckable(true);
+        chip->setChecked((mask & (quint32(1) << c)) != 0);
+        chip->setCursor(Qt::PointingHandCursor);
+        m_catChips->addButton(chip, (int)c);
+        m_chipRow->addWidget(chip);
+    }
+
+    // 分隔
+    auto *sep2 = new QWidget(m_chipHost);
+    sep2->setObjectName("chipSep");
+    sep2->setFixedWidth(1);
+    m_chipRow->addWidget(sep2);
+
+    // 右侧：反选 icon button
+    m_invertBtn = new QPushButton(m_chipHost);
+    m_invertBtn->setObjectName("iconBtn");
+    m_invertBtn->setCursor(Qt::PointingHandCursor);
+    m_invertBtn->setToolTip("反向选择：当前选中↔未选中互换");
+    m_invertBtn->setFixedSize(32, 32);
+    m_invertBtn->setText("⇄"); // Unicode 箭头，后续可换成 QIcon
+    connect(m_invertBtn, &QPushButton::clicked, this, &MainWindow::onInvertSelection);
+    m_chipRow->addWidget(m_invertBtn);
+
+    m_chipRow->addStretch(1);
+    updatingChips = false;
+}
+
+void MainWindow::applyMode() {
+    const quint32 mask = m_useClass ? m_classMask : m_catMask;
+    m_table->setFilterMode(m_useClass, mask);
+    if (m_status) {
+        const quint32 allMask = m_useClass ? ElementDatabase::kAllClasses : ElementDatabase::kAllCategories;
+        if (mask == allMask) {
+            m_status->setText(QString("元素总数 118  ·  %1  ·  点击元素查看详情")
+                              .arg(m_useClass ? "金属性分类" : "化学分类"));
+        } else {
+            int total = 0;
+            QStringList names;
+            const quint32 cnt = m_useClass ? ElementDatabase::kClassCount : ElementDatabase::categoryCount();
+            for (quint32 c = 0; c < cnt; c++) {
+                if (mask & (quint32(1) << c)) {
+                    total += (int)(m_useClass ? ElementDatabase::countInClass(c)
+                                               : ElementDatabase::countInCategory(c));
+                    names << (m_useClass ? ElementDatabase::className(c) : ElementDatabase::categoryName(c));
+                }
+            }
+            m_status->setText(QString("已选分类: %1  ·  %2 个元素")
+                              .arg(names.join("、")).arg(total));
+        }
+    }
     doSearch();
 }

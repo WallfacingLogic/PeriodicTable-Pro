@@ -76,17 +76,20 @@ void ElementHeroCard::paintEvent(QPaintEvent *) {
         return;
     }
 
-    // ---- 大号元素符号（按卡片宽度自适应）----
+    // ---- 大号元素符号（左侧大区域，居中）----
     const qreal cw = card.width(), ch = card.height();
-    const qreal symSize = qMin(qreal(58), ch * 0.5);
-    const QRectF symRect(card.left() + 12, card.top() + 12, symSize * 1.15, ch - 40);
+    const qreal symSize = qMin(qreal(72), ch * 0.55);
+    // 符号区占左侧 45% 宽度，完整高度
+    const qreal symW = qMax(symSize * 1.8, cw * 0.45);
+    const QRectF symRect(card.left() + 16, card.top() + 8, symW, ch - 16);
     {
         QFont f = p.font();
-        f.setPixelSize(qMax(20, int(symSize)));
+        f.setPixelSize(qMax(28, int(symSize)));
         f.setBold(true);
         p.setFont(f);
-        p.setPen(QColor(255, 255, 255, 235));
-        p.drawText(symRect, Qt::AlignLeft | Qt::AlignVCenter, m_e.symbol);
+        p.setPen(QColor(255, 255, 255, 245));
+        // 符号居中绘制
+        p.drawText(symRect, Qt::AlignCenter, m_e.symbol);
     }
 
     // ---- 右上角原子序数 ----
@@ -101,32 +104,30 @@ void ElementHeroCard::paintEvent(QPaintEvent *) {
                    QStringLiteral("Z = %1").arg(m_e.atomicNumber));
     }
 
-    // ---- 右侧文字：中文名 / 英文名（按卡片高度自适应）----
-    const qreal textLeft = symRect.right() + 6;
-    const qreal textW = qMax(qreal(20), card.right() - textLeft - 8);
+    // ---- 右侧文字区：中文名 / 英文名（符号区右侧，垂直居中分布）----
+    const qreal textLeft = symRect.right() + 12;
+    const qreal textW = qMax(qreal(80), card.right() - textLeft - 12);
     {
+        // 中文名
         QFont f = p.font();
-        f.setPixelSize(qMax(13, int(ch * 0.19)));
+        f.setPixelSize(qMax(15, int(ch * 0.2)));
         f.setBold(true);
         p.setFont(f);
-        p.setPen(QColor(255, 255, 255, 240));
-        {
-            const QFontMetrics fm(f);
-            p.drawText(QRectF(textLeft, card.top() + ch * 0.22, textW, ch * 0.3),
-                       Qt::AlignLeft | Qt::AlignVCenter,
-                       fm.elidedText(m_e.nameCn, Qt::ElideRight, int(textW)));
-        }
+        p.setPen(QColor(255, 255, 255, 245));
+        const QFontMetrics fm(f);
+        p.drawText(QRectF(textLeft, card.top() + ch * 0.25, textW, ch * 0.3),
+                   Qt::AlignLeft | Qt::AlignVCenter,
+                   fm.elidedText(m_e.nameCn, Qt::ElideRight, int(textW)));
 
-        f.setPixelSize(qMax(9, int(ch * 0.085)));
+        // 英文名
+        f.setPixelSize(qMax(11, int(ch * 0.1)));
         f.setBold(false);
         p.setFont(f);
-        p.setPen(QColor(255, 255, 255, 165));
-        {
-            const QFontMetrics fm(f);
-            p.drawText(QRectF(textLeft, card.top() + ch * 0.55, textW, ch * 0.18),
-                       Qt::AlignLeft | Qt::AlignVCenter,
-                       fm.elidedText(m_e.name, Qt::ElideRight, int(textW)));
-        }
+        p.setPen(QColor(255, 255, 255, 180));
+        const QFontMetrics fm2(f);
+        p.drawText(QRectF(textLeft, card.top() + ch * 0.55, textW, ch * 0.2),
+                   Qt::AlignLeft | Qt::AlignVCenter,
+                   fm2.elidedText(m_e.name, Qt::ElideRight, int(textW)));
     }
 
     // ---- 底部：分类胶囊 + 原子量 ----

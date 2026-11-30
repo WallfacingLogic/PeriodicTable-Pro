@@ -239,6 +239,66 @@ QString GlassStyle::themeStyleSheet() {
         border-color: rgba(96, 165, 250, 220);
         color: #f8fafc;
     }
+
+    /* mode segmented control (left side of chip row) */
+    QWidget#modeGroup {
+        background: transparent;
+    }
+    QPushButton#modeBtn {
+        background: rgba(30, 41, 59, 120);
+        border: 1px solid rgba(148, 163, 184, 40);
+        border-radius: 0;
+        padding: 5px 16px;
+        color: #94a3b8;
+        font-size: 12px;
+        font-weight: 500;
+    }
+    QPushButton#modeBtn:first-child {
+        border-top-left-radius: 10px;
+        border-bottom-left-radius: 10px;
+        border-right: none;
+    }
+    QPushButton#modeBtn:last-child {
+        border-top-right-radius: 10px;
+        border-bottom-right-radius: 10px;
+        border-left: none;
+    }
+    QPushButton#modeBtn:hover {
+        background: rgba(51, 65, 85, 160);
+        color: #e2e8f0;
+    }
+    QPushButton#modeBtn:checked {
+        background: rgba(59, 130, 246, 180);
+        border-color: rgba(96, 165, 250, 200);
+        color: #f8fafc;
+    }
+
+    /* separators in chip row */
+    QWidget#chipSep {
+        background: rgba(148, 163, 184, 30);
+        border-radius: 0.5px;
+    }
+
+    /* icon button (right side of chip row) */
+    QPushButton#iconBtn {
+        background: rgba(30, 41, 59, 120);
+        border: 1px solid rgba(148, 163, 184, 40);
+        border-radius: 10px;
+        color: #94a3b8;
+        font-size: 14px;
+        font-weight: 600;
+    }
+    QPushButton#iconBtn:hover {
+        background: rgba(51, 65, 85, 160);
+        color: #f8fafc;
+        border-color: rgba(96, 165, 250, 120);
+    }
+    QPushButton#iconBtn:pressed {
+        background: rgba(59, 130, 246, 180);
+        border-color: rgba(96, 165, 250, 200);
+        color: #f8fafc;
+    }
+
     /* scroll area transparent */
     QScrollArea {
         background: transparent;

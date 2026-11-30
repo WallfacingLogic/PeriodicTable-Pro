@@ -159,6 +159,7 @@ QVector<ElementData> buildElements() {
         for (quint32 c = 0; c < kCatCount; ++c) {
             if (e.category == QString::fromUtf8(kCatNames[c])) { e.categoryIndex = c; break; }
         }
+        e.classIndex = ElementDatabase::classIndexOfCategory(e.category);
         // 预计算小写副本，搜索热路径直接查
         e.symbolLower = e.symbol.toLower();
         e.nameLower = e.name.toLower();
@@ -196,6 +197,44 @@ quint32 ElementDatabase::categoryIndex(const QString &cat) {
     for (quint32 c = 0; c < kCatCount; ++c)
         if (cat == QString::fromUtf8(kCatNames[c])) return c;
     return kCatCount;
+}
+
+// ===== 金属性分类（第二套方案） =====
+// 0=金属 1=非金属 2=稀有气体
+// 推导规则：稀有气体→2；非金属、卤素→1；其余（碱金属/碱土/过渡/后过渡/类金属/镧系/锕系）→0（金属）
+// 注：类金属（B/Si/Ge/As/Sb/Te/Po/At 边界）按"金属"处理以贴合大众认知；
+// 如需严格按学术定义，把"类金属"也归入非金属即可（改下面一行）。
+static const char *const kClassNames[3] = { "金属元素", "非金属元素", "稀有气体" };
+static const char *const kClassColors[3] = { "#60a5fa", "#fbbf24", "#c4b5fd" }; // 钢蓝 / 琥珀 / 淡紫
+
+const QString &ElementDatabase::className(quint32 idx) {
+    static QVector<QString> names;
+    if (names.isEmpty())
+        for (int i = 0; i < 3; ++i) names.append(QString::fromUtf8(kClassNames[i]));
+    static const QString kEmpty;
+    return idx < 3 ? names[int(idx)] : kEmpty;
+}
+
+QColor ElementDatabase::classColor(quint32 idx) {
+    return idx < 3 ? QColor(QString::fromUtf8(kClassColors[int(idx)])) : QColor(148, 163, 184);
+}
+
+quint32 ElementDatabase::classIndexOfCategory(const QString &cat) {
+    if (cat == QString::fromUtf8("稀有气体")) return 2;
+    if (cat == QString::fromUtf8("非金属") || cat == QString::fromUtf8("卤素")) return 1;
+    return 0; // 其余视为金属
+}
+
+quint32 ElementDatabase::countInClass(quint32 cls) {
+    static quint32 counts[3] = {};
+    static bool init = false;
+    if (!init) {
+        const auto &v = allElements();
+        for (const auto &e : v)
+            if (e.classIndex < 3) counts[e.classIndex]++;
+        init = true;
+    }
+    return cls < 3 ? counts[cls] : 0;
 }
 
 quint32 ElementDatabase::elementCount() { return kElementCount; }
@@ -279,17 +318,20 @@ quint32 ElementDatabase::searchFirst(const QString &q, quint32 catIdx) {
 }
 
 quint32 ElementDatabase::searchFirstMask(const QString &q, quint32 catMask) {
+    return searchFirstMaskEx(q, catMask, false);
+}
+
+quint32 ElementDatabase::searchFirstMaskEx(const QString &q, quint32 mask, bool useClass) {
     const auto &v = allElements();
     const QString needle = q.trimmed().toLower();
-    // 预计算小写符号/英文名，避免循环内重复 toLower 分配
     for (int i = 0; i < v.size(); ++i) {
         const ElementData &e = v[i];
-        if (catMask == 0 || !(catMask & (quint32(1) << e.categoryIndex))) continue;
+        const quint32 idx = useClass ? e.classIndex : e.categoryIndex;
+        const quint32 count = useClass ? kClassCount : kCatCount;
+        if (mask == 0 || idx >= count || !(mask & (quint32(1) << idx))) continue;
         if (needle.isEmpty()) return quint32(i);
-        // 原子序数是 int，直接比较比转字符串快
         if (QString::number(e.atomicNumber).contains(needle)) return quint32(i);
         if (e.nameCn.contains(needle)) return quint32(i);
-        // symbol/name 预存小写副本（见 buildElements），避免每次 toLower
         if (e.symbolLower.contains(needle) || e.nameLower.contains(needle)) return quint32(i);
     }
     return kElementCount;

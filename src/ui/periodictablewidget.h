@@ -13,6 +13,9 @@ public:
     explicit PeriodicTableWidget(QWidget *parent = nullptr);
     void setElements(const QVector<ElementData> &els);
     void setCategoryFilter(quint32 catMask);
+    // 分类方案切换：useClass=false 用 10 大类化学分类，=true 用 金属/非金属/稀有气体
+    void setFilterMode(bool useClass, quint32 mask);
+    bool filterUsesClass() const { return m_useClass; }
     void demoHover(int z);
     QSize sizeHint() const override;
 signals:
@@ -41,6 +44,17 @@ private:
     int m_hoverZ = 0;
     int m_selectedZ = 0;
     quint32 m_catMask = ElementDatabase::kAllCategories;
+    // 第二套分类（金属性）：useClass=true 时启用 m_classMask
+    bool m_useClass = false;
+    quint32 m_classMask = ElementDatabase::kAllClasses;
+    // 当前生效的过滤掩码与 dim 判定（随模式切换）
+    quint32 activeMask() const { return m_useClass ? m_classMask : m_catMask; }
+    bool isDimmed(quint32 categoryIndex, quint32 classIndex) const {
+        const quint32 m = activeMask();
+        const quint32 idx = m_useClass ? classIndex : categoryIndex;
+        const quint32 cnt = m_useClass ? ElementDatabase::kClassCount : ElementDatabase::categoryCount();
+        return m == 0 || idx >= cnt || ((m & (quint32(1) << idx)) == 0);
+    }
 
     // 两张严格 1:1 的静态缓存：
     //  m_bgPix   — 背景渐变/光晕
