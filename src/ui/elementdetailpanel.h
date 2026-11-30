@@ -12,8 +12,8 @@ class ElementHeroCard : public QWidget {
 public:
     explicit ElementHeroCard(QWidget *parent = nullptr);
     void setElement(const ElementData &e);
-    QSize sizeHint() const override { return QSize(300, 130); }
-    QSize minimumSizeHint() const override { return QSize(220, 130); }
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
 protected:
     void paintEvent(QPaintEvent *e) override;
 private:
