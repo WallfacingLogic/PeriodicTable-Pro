@@ -21,14 +21,13 @@ ElementHeroCard::ElementHeroCard(QWidget *parent) : QWidget(parent) {
 }
 
 QSize ElementHeroCard::sizeHint() const {
-    if (!m_has) return QSize(200, 120);
-    // 估算所需高度：符号区(~ch*0.7) + 底部胶囊(~30) + 上下边距
-    // 宽度由外部布局决定，这里按典型宽度 300px 估算
-    return QSize(200, 160);
+    if (!m_has) return QSize(200, 90);
+    // 紧凑默认高度：符号区+文字区+底部胶囊，约 100-110px
+    return QSize(200, 105);
 }
 
 QSize ElementHeroCard::minimumSizeHint() const {
-    return QSize(180, 120);
+    return QSize(160, 80);
 }
 
 void ElementHeroCard::setElement(const ElementData &e) {
@@ -89,22 +88,23 @@ void ElementHeroCard::paintEvent(QPaintEvent *) {
     }
 
     const qreal cw = card.width(), ch = card.height();
-    const qreal margin = qMax(12.0, cw * 0.04);
+    // 更紧凑的边距
+    const qreal margin = qMax(8.0, cw * 0.025);
 
     // ========== 布局策略：根据宽高比自动选择 ==========
-    const bool wide = cw > ch * 1.5;  // 宽屏：左右分栏
-    const bool tall = ch > cw * 1.2;  // 高屏：上下分栏
+    const bool wide = cw > ch * 1.3;  // 降低阈值，更容易触发宽屏布局
+    const bool tall = ch > cw * 1.1;  // 降低阈值
 
     if (wide) {
         // ---------- 宽屏：左侧符号，右侧文字+底部信息 ----------
-        const qreal symSize = qMin(qreal(80), ch * 0.6);
-        const qreal symW = qMax(symSize * 1.6, cw * 0.38);
+        const qreal symSize = qMin(qreal(64), ch * 0.5);  // 减小符号最大尺寸
+        const qreal symW = qMax(symSize * 1.4, cw * 0.35);  // 符号区更窄
         const QRectF symRect(card.left() + margin, card.top() + margin, symW, ch - 2 * margin);
 
         // 大号符号
         {
             QFont f = p.font();
-            f.setPixelSize(qMax(28, int(symSize)));
+            f.setPixelSize(qMax(22, int(symSize)));  // 减小基准字号
             f.setBold(true);
             p.setFont(f);
             p.setPen(QColor(255, 255, 255, 245));
@@ -114,169 +114,7 @@ void ElementHeroCard::paintEvent(QPaintEvent *) {
         // 右上角原子序数
         {
             QFont f = p.font();
-            f.setPixelSize(qMax(11, int(ch * 0.08)));
-            f.setBold(true);
-            p.setFont(f);
-            p.setPen(QColor(255, 255, 255, 170));
-            p.drawText(card.adjusted(0, margin, -margin, 0),
-                       Qt::AlignTop | Qt::AlignRight,
-                       QStringLiteral("Z = %1").arg(m_e.atomicNumber));
-        }
-
-        // 右侧文字区
-        const qreal textLeft = symRect.right() + margin;
-        const qreal textW = qMax(qreal(100), card.right() - textLeft - margin);
-        {
-            // 中文名
-            QFont f = p.font();
-            f.setPixelSize(qMax(15, int(ch * 0.18)));
-            f.setBold(true);
-            p.setFont(f);
-            p.setPen(QColor(255, 255, 255, 245));
-            const QFontMetrics fm(f);
-            p.drawText(QRectF(textLeft, card.top() + ch * 0.18, textW, ch * 0.28),
-                       Qt::AlignLeft | Qt::AlignVCenter,
-                       fm.elidedText(m_e.nameCn, Qt::ElideRight, int(textW)));
-
-            // 英文名
-            f.setPixelSize(qMax(11, int(ch * 0.09)));
-            f.setBold(false);
-            p.setFont(f);
-            p.setPen(QColor(255, 255, 255, 180));
-            const QFontMetrics fm2(f);
-            p.drawText(QRectF(textLeft, card.top() + ch * 0.48, textW, ch * 0.2),
-                       Qt::AlignLeft | Qt::AlignVCenter,
-                       fm2.elidedText(m_e.name, Qt::ElideRight, int(textW)));
-        }
-
-        // 底部：分类胶囊 + 原子量（在右侧区域底部）
-        {
-            QFont f = p.font();
-            f.setPixelSize(qMax(10, int(ch * 0.085)));
-            f.setBold(true);
-            p.setFont(f);
-
-            const QFontMetrics fm(f);
-            const QString pill = m_e.category;
-            const int pw = fm.horizontalAdvance(pill) + 20;
-            const qreal pillH = qMax(qreal(20), ch * 0.15);
-            const QRectF pillRect(textLeft, card.bottom() - pillH - margin * 0.5, pw, pillH);
-
-            p.setPen(Qt::NoPen);
-            p.setBrush(QColor(255, 255, 255, 46));
-            p.drawRoundedRect(pillRect, pillH / 2, pillH / 2);
-            p.setPen(QColor(255, 255, 255, 235));
-            p.drawText(pillRect, Qt::AlignCenter, pill);
-
-            f.setBold(false);
-            f.setPixelSize(qMax(9, int(ch * 0.075)));
-            p.setFont(f);
-            p.setPen(QColor(255, 255, 255, 170));
-            p.drawText(QRectF(pillRect.right() + 10, pillRect.top(),
-                              qMax(qreal(80), card.right() - pillRect.right() - margin), pillH),
-                       Qt::AlignLeft | Qt::AlignVCenter,
-                       QStringLiteral("原子量 %1").arg(QString::number(m_e.atomicMass, 'f', 3)));
-        }
-    } else if (tall) {
-        // ---------- 高屏：上部符号+文字，下部分类+原子量 ----------
-        const qreal symSize = qMin(qreal(90), cw * 0.5);
-        const QRectF symRect(card.left() + margin, card.top() + margin, cw - 2 * margin, ch * 0.45);
-
-        // 大号符号
-        {
-            QFont f = p.font();
-            f.setPixelSize(qMax(36, int(symSize)));
-            f.setBold(true);
-            p.setFont(f);
-            p.setPen(QColor(255, 255, 255, 245));
-            p.drawText(symRect, Qt::AlignCenter, m_e.symbol);
-        }
-
-        // 右上角原子序数
-        {
-            QFont f = p.font();
-            f.setPixelSize(qMax(11, int(ch * 0.06)));
-            f.setBold(true);
-            p.setFont(f);
-            p.setPen(QColor(255, 255, 255, 170));
-            p.drawText(card.adjusted(0, margin, -margin, 0),
-                       Qt::AlignTop | Qt::AlignRight,
-                       QStringLiteral("Z = %1").arg(m_e.atomicNumber));
-        }
-
-        // 文字区（符号下方）
-        const qreal textTop = symRect.bottom() + margin * 0.5;
-        const qreal textH = ch * 0.3;
-        {
-            QFont f = p.font();
-            f.setPixelSize(qMax(14, int(ch * 0.1)));
-            f.setBold(true);
-            p.setFont(f);
-            p.setPen(QColor(255, 255, 255, 245));
-            const QFontMetrics fm(f);
-            p.drawText(QRectF(card.left() + margin, textTop, cw - 2 * margin, textH * 0.6),
-                       Qt::AlignHCenter | Qt::AlignTop,
-                       fm.elidedText(m_e.nameCn, Qt::ElideRight, int(cw - 2 * margin)));
-
-            f.setPixelSize(qMax(10, int(ch * 0.07)));
-            f.setBold(false);
-            p.setFont(f);
-            p.setPen(QColor(255, 255, 255, 180));
-            const QFontMetrics fm2(f);
-            p.drawText(QRectF(card.left() + margin, textTop + textH * 0.55, cw - 2 * margin, textH * 0.5),
-                       Qt::AlignHCenter | Qt::AlignTop,
-                       fm2.elidedText(m_e.name, Qt::ElideRight, int(cw - 2 * margin)));
-        }
-
-        // 底部：分类胶囊 + 原子量（居中横排）
-        const qreal bottomY = card.bottom() - margin;
-        {
-            QFont f = p.font();
-            f.setPixelSize(qMax(10, int(ch * 0.07)));
-            f.setBold(true);
-            p.setFont(f);
-
-            const QFontMetrics fm(f);
-            const QString pill = m_e.category;
-            const int pw = fm.horizontalAdvance(pill) + 20;
-            const qreal pillH = qMax(qreal(22), ch * 0.1);
-            const QRectF pillRect((cw - pw) / 2 - 60, bottomY - pillH, pw, pillH);
-
-            p.setPen(Qt::NoPen);
-            p.setBrush(QColor(255, 255, 255, 46));
-            p.drawRoundedRect(pillRect, pillH / 2, pillH / 2);
-            p.setPen(QColor(255, 255, 255, 235));
-            p.drawText(pillRect, Qt::AlignCenter, pill);
-
-            f.setBold(false);
-            f.setPixelSize(qMax(9, int(ch * 0.06)));
-            p.setFont(f);
-            p.setPen(QColor(255, 255, 255, 170));
-            const QString massText = QStringLiteral("原子量 %1").arg(QString::number(m_e.atomicMass, 'f', 3));
-            const int mw = fm.horizontalAdvance(massText) + 20;
-            const QRectF massRect(pillRect.right() + 10, bottomY - pillH, mw, pillH);
-            p.drawText(massRect, Qt::AlignLeft | Qt::AlignVCenter, massText);
-        }
-    } else {
-        // ---------- 标准比例：紧凑左右布局 ----------
-        const qreal symSize = qMin(qreal(72), ch * 0.55);
-        const qreal symW = qMax(symSize * 1.8, cw * 0.45);
-        const QRectF symRect(card.left() + margin, card.top() + margin, symW, ch - 2 * margin);
-
-        // 大号符号
-        {
-            QFont f = p.font();
-            f.setPixelSize(qMax(28, int(symSize)));
-            f.setBold(true);
-            p.setFont(f);
-            p.setPen(QColor(255, 255, 255, 245));
-            p.drawText(symRect, Qt::AlignCenter, m_e.symbol);
-        }
-
-        // 右上角原子序数
-        {
-            QFont f = p.font();
-            f.setPixelSize(qMax(11, int(ch * 0.08)));
+            f.setPixelSize(qMax(10, int(ch * 0.07)));  // 减小
             f.setBold(true);
             p.setFont(f);
             p.setPen(QColor(255, 255, 255, 170));
@@ -291,22 +129,22 @@ void ElementHeroCard::paintEvent(QPaintEvent *) {
         {
             // 中文名
             QFont f = p.font();
-            f.setPixelSize(qMax(14, int(ch * 0.18)));
+            f.setPixelSize(qMax(13, int(ch * 0.16)));  // 减小
             f.setBold(true);
             p.setFont(f);
             p.setPen(QColor(255, 255, 255, 245));
             const QFontMetrics fm(f);
-            p.drawText(QRectF(textLeft, card.top() + ch * 0.2, textW, ch * 0.28),
+            p.drawText(QRectF(textLeft, card.top() + ch * 0.15, textW, ch * 0.26),
                        Qt::AlignLeft | Qt::AlignVCenter,
                        fm.elidedText(m_e.nameCn, Qt::ElideRight, int(textW)));
 
             // 英文名
-            f.setPixelSize(qMax(10, int(ch * 0.09)));
+            f.setPixelSize(qMax(9, int(ch * 0.08)));  // 减小
             f.setBold(false);
             p.setFont(f);
             p.setPen(QColor(255, 255, 255, 180));
             const QFontMetrics fm2(f);
-            p.drawText(QRectF(textLeft, card.top() + ch * 0.5, textW, ch * 0.2),
+            p.drawText(QRectF(textLeft, card.top() + ch * 0.44, textW, ch * 0.18),
                        Qt::AlignLeft | Qt::AlignVCenter,
                        fm2.elidedText(m_e.name, Qt::ElideRight, int(textW)));
         }
@@ -314,15 +152,15 @@ void ElementHeroCard::paintEvent(QPaintEvent *) {
         // 底部：分类胶囊 + 原子量
         {
             QFont f = p.font();
-            f.setPixelSize(qMax(10, int(ch * 0.085)));
+            f.setPixelSize(qMax(9, int(ch * 0.075)));  // 减小
             f.setBold(true);
             p.setFont(f);
 
             const QFontMetrics fm(f);
             const QString pill = m_e.category;
-            const int pw = fm.horizontalAdvance(pill) + 20;
-            const qreal pillH = qMax(qreal(20), ch * 0.15);
-            const QRectF pillRect(textLeft, card.bottom() - pillH - margin * 0.5, pw, pillH);
+            const int pw = fm.horizontalAdvance(pill) + 16;  // 减小内边距
+            const qreal pillH = qMax(qreal(18), ch * 0.13);  // 减小
+            const QRectF pillRect(textLeft, card.bottom() - pillH - margin * 0.3, pw, pillH);
 
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(255, 255, 255, 46));
@@ -331,11 +169,173 @@ void ElementHeroCard::paintEvent(QPaintEvent *) {
             p.drawText(pillRect, Qt::AlignCenter, pill);
 
             f.setBold(false);
-            f.setPixelSize(qMax(9, int(ch * 0.075)));
+            f.setPixelSize(qMax(8, int(ch * 0.065)));  // 减小
             p.setFont(f);
             p.setPen(QColor(255, 255, 255, 170));
-            p.drawText(QRectF(pillRect.right() + 10, pillRect.top(),
-                              qMax(qreal(80), card.right() - pillRect.right() - margin), pillH),
+            p.drawText(QRectF(pillRect.right() + 8, pillRect.top(),
+                              qMax(qreal(60), card.right() - pillRect.right() - margin), pillH),
+                       Qt::AlignLeft | Qt::AlignVCenter,
+                       QStringLiteral("原子量 %1").arg(QString::number(m_e.atomicMass, 'f', 3)));
+        }
+    } else if (tall) {
+        // ---------- 高屏：上部符号+文字，下部分类+原子量 ----------
+        const qreal symSize = qMin(qreal(72), cw * 0.45);  // 减小
+        const QRectF symRect(card.left() + margin, card.top() + margin, cw - 2 * margin, ch * 0.4);
+
+        // 大号符号
+        {
+            QFont f = p.font();
+            f.setPixelSize(qMax(28, int(symSize)));  // 减小
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(QColor(255, 255, 255, 245));
+            p.drawText(symRect, Qt::AlignCenter, m_e.symbol);
+        }
+
+        // 右上角原子序数
+        {
+            QFont f = p.font();
+            f.setPixelSize(qMax(10, int(ch * 0.055)));  // 减小
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(QColor(255, 255, 255, 170));
+            p.drawText(card.adjusted(0, margin, -margin, 0),
+                       Qt::AlignTop | Qt::AlignRight,
+                       QStringLiteral("Z = %1").arg(m_e.atomicNumber));
+        }
+
+        // 文字区（符号下方）
+        const qreal textTop = symRect.bottom() + margin * 0.3;
+        const qreal textH = ch * 0.25;  // 减小
+        {
+            QFont f = p.font();
+            f.setPixelSize(qMax(12, int(ch * 0.09)));  // 减小
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(QColor(255, 255, 255, 245));
+            const QFontMetrics fm(f);
+            p.drawText(QRectF(card.left() + margin, textTop, cw - 2 * margin, textH * 0.6),
+                       Qt::AlignHCenter | Qt::AlignTop,
+                       fm.elidedText(m_e.nameCn, Qt::ElideRight, int(cw - 2 * margin)));
+
+            f.setPixelSize(qMax(9, int(ch * 0.06)));  // 减小
+            f.setBold(false);
+            p.setFont(f);
+            p.setPen(QColor(255, 255, 255, 180));
+            const QFontMetrics fm2(f);
+            p.drawText(QRectF(card.left() + margin, textTop + textH * 0.55, cw - 2 * margin, textH * 0.5),
+                       Qt::AlignHCenter | Qt::AlignTop,
+                       fm2.elidedText(m_e.name, Qt::ElideRight, int(cw - 2 * margin)));
+        }
+
+        // 底部：分类胶囊 + 原子量（居中横排）
+        const qreal bottomY = card.bottom() - margin;
+        {
+            QFont f = p.font();
+            f.setPixelSize(qMax(9, int(ch * 0.06)));  // 减小
+            f.setBold(true);
+            p.setFont(f);
+
+            const QFontMetrics fm(f);
+            const QString pill = m_e.category;
+            const int pw = fm.horizontalAdvance(pill) + 16;  // 减小
+            const qreal pillH = qMax(qreal(20), ch * 0.09);  // 减小
+            const QRectF pillRect((cw - pw) / 2 - 50, bottomY - pillH, pw, pillH);
+
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(255, 255, 255, 46));
+            p.drawRoundedRect(pillRect, pillH / 2, pillH / 2);
+            p.setPen(QColor(255, 255, 255, 235));
+            p.drawText(pillRect, Qt::AlignCenter, pill);
+
+            f.setBold(false);
+            f.setPixelSize(qMax(8, int(ch * 0.05)));  // 减小
+            p.setFont(f);
+            p.setPen(QColor(255, 255, 255, 170));
+            const QString massText = QStringLiteral("原子量 %1").arg(QString::number(m_e.atomicMass, 'f', 3));
+            const int mw = fm.horizontalAdvance(massText) + 16;
+            const QRectF massRect(pillRect.right() + 8, bottomY - pillH, mw, pillH);
+            p.drawText(massRect, Qt::AlignLeft | Qt::AlignVCenter, massText);
+        }
+    } else {
+        // ---------- 标准比例：紧凑左右布局 ----------
+        const qreal symSize = qMin(qreal(56), ch * 0.5);  // 减小
+        const qreal symW = qMax(symSize * 1.5, cw * 0.4);  // 符号区更窄
+        const QRectF symRect(card.left() + margin, card.top() + margin, symW, ch - 2 * margin);
+
+        // 大号符号
+        {
+            QFont f = p.font();
+            f.setPixelSize(qMax(20, int(symSize)));  // 减小
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(QColor(255, 255, 255, 245));
+            p.drawText(symRect, Qt::AlignCenter, m_e.symbol);
+        }
+
+        // 右上角原子序数
+        {
+            QFont f = p.font();
+            f.setPixelSize(qMax(10, int(ch * 0.07)));  // 减小
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(QColor(255, 255, 255, 170));
+            p.drawText(card.adjusted(0, margin, -margin, 0),
+                       Qt::AlignTop | Qt::AlignRight,
+                       QStringLiteral("Z = %1").arg(m_e.atomicNumber));
+        }
+
+        // 右侧文字区
+        const qreal textLeft = symRect.right() + margin;
+        const qreal textW = qMax(qreal(60), card.right() - textLeft - margin);
+        {
+            // 中文名
+            QFont f = p.font();
+            f.setPixelSize(qMax(12, int(ch * 0.16)));  // 减小
+            f.setBold(true);
+            p.setFont(f);
+            p.setPen(QColor(255, 255, 255, 245));
+            const QFontMetrics fm(f);
+            p.drawText(QRectF(textLeft, card.top() + ch * 0.15, textW, ch * 0.26),
+                       Qt::AlignLeft | Qt::AlignVCenter,
+                       fm.elidedText(m_e.nameCn, Qt::ElideRight, int(textW)));
+
+            // 英文名
+            f.setPixelSize(qMax(9, int(ch * 0.08)));  // 减小
+            f.setBold(false);
+            p.setFont(f);
+            p.setPen(QColor(255, 255, 255, 180));
+            const QFontMetrics fm2(f);
+            p.drawText(QRectF(textLeft, card.top() + ch * 0.44, textW, ch * 0.18),
+                       Qt::AlignLeft | Qt::AlignVCenter,
+                       fm2.elidedText(m_e.name, Qt::ElideRight, int(textW)));
+        }
+
+        // 底部：分类胶囊 + 原子量
+        {
+            QFont f = p.font();
+            f.setPixelSize(qMax(9, int(ch * 0.075)));  // 减小
+            f.setBold(true);
+            p.setFont(f);
+
+            const QFontMetrics fm(f);
+            const QString pill = m_e.category;
+            const int pw = fm.horizontalAdvance(pill) + 16;  // 减小
+            const qreal pillH = qMax(qreal(18), ch * 0.13);  // 减小
+            const QRectF pillRect(textLeft, card.bottom() - pillH - margin * 0.3, pw, pillH);
+
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(255, 255, 255, 46));
+            p.drawRoundedRect(pillRect, pillH / 2, pillH / 2);
+            p.setPen(QColor(255, 255, 255, 235));
+            p.drawText(pillRect, Qt::AlignCenter, pill);
+
+            f.setBold(false);
+            f.setPixelSize(qMax(8, int(ch * 0.065)));  // 减小
+            p.setFont(f);
+            p.setPen(QColor(255, 255, 255, 170));
+            p.drawText(QRectF(pillRect.right() + 8, pillRect.top(),
+                              qMax(qreal(60), card.right() - pillRect.right() - margin), pillH),
                        Qt::AlignLeft | Qt::AlignVCenter,
                        QStringLiteral("原子量 %1").arg(QString::number(m_e.atomicMass, 'f', 3)));
         }
@@ -346,16 +346,16 @@ void ElementHeroCard::paintEvent(QPaintEvent *) {
 
 ElementDetailPanel::ElementDetailPanel(QWidget *parent) : QWidget(parent) {
     setObjectName("glassPanel");
-    setMinimumWidth(200);
+    setMinimumWidth(180);  // 更窄的最小宽度
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     auto *lay = new QVBoxLayout(this);
-    lay->setContentsMargins(16, 16, 16, 16);
-    lay->setSpacing(12);
+    lay->setContentsMargins(12, 10, 12, 10);  // 更紧凑的边距
+    lay->setSpacing(8);  // 减小间距
 
     m_title = new QLabel("选择元素", this);
     m_title->setObjectName("titleText");
-    QFont f = m_title->font(); f.setPointSize(20); f.setBold(true);
+    QFont f = m_title->font(); f.setPointSize(16); f.setBold(true);  // 减小标题字号
     m_title->setFont(f);
 
     m_subtitle = new QLabel("点击周期表任意元素查看详细信息", this);
@@ -366,7 +366,7 @@ ElementDetailPanel::ElementDetailPanel(QWidget *parent) : QWidget(parent) {
     lay->addWidget(m_subtitle);
 
     m_hero = new ElementHeroCard(this);
-    lay->addWidget(m_hero, 0);  // Hero 不拉伸，按 sizeHint 定高
+    lay->addWidget(m_hero, 0);
 
     auto *line = new QFrame(this);
     line->setFrameShape(QFrame::HLine);
@@ -379,19 +379,19 @@ ElementDetailPanel::ElementDetailPanel(QWidget *parent) : QWidget(parent) {
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     scroll->setStyleSheet("QScrollArea{background:transparent;border:none;} "
-                          "QScrollBar:vertical{background:transparent;width:6px;margin:0;} "
-                          "QScrollBar::handle:vertical{background:rgba(148,163,184,60);border-radius:3px;min-height:30px;} "
+                          "QScrollBar:vertical{background:transparent;width:5px;margin:0;} "  // 更细的滚动条
+                          "QScrollBar::handle:vertical{background:rgba(148,163,184,60);border-radius:2.5px;min-height:24px;} "
                           "QScrollBar::handle:vertical:hover{background:rgba(148,163,184,110);} "
                           "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{border:none;background:none;height:0;}");
 
     auto *inner = new QWidget();
     inner->setObjectName("detailInner");
     m_grid = new QGridLayout(inner);
-    m_grid->setContentsMargins(0, 2, 4, 2);
-    m_grid->setHorizontalSpacing(12);
-    m_grid->setVerticalSpacing(4);  // 稍微加大行间距
+    m_grid->setContentsMargins(0, 0, 2, 0);  // 减小边距
+    m_grid->setHorizontalSpacing(8);  // 减小水平间距
+    m_grid->setVerticalSpacing(2);  // 减小垂直间距
     scroll->setWidget(inner);
-    lay->addWidget(scroll, 1);  // ScrollArea 撑满剩余空间，19 行属性完整可滚动
+    lay->addWidget(scroll, 1);
 }
 
 void ElementDetailPanel::ensureRow(int row) {
