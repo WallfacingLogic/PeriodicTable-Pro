@@ -26,6 +26,10 @@ class ElementDetailPanel : public QWidget {
 public:
     explicit ElementDetailPanel(QWidget *parent=nullptr);
     void setElement(const ElementData &e);
+    // 开发自检：返回属性行布局报告（每行文本 / 实际宽 / 需求宽），用于发现裁切
+    QString layoutReport() const;
+protected:
+    void resizeEvent(QResizeEvent *e) override;
 private:
     QLabel *m_title = nullptr;
     QLabel *m_subtitle = nullptr;
@@ -35,8 +39,13 @@ private:
     QVector<QLabel *> m_keyLabels;
     QVector<QLabel *> m_valLabels;
     int m_usedRows = 0;
+    ElementData m_current;      // 当前元素（宽度变化时按新宽度重排版）
+    bool m_hasCurrent = false;
+    int m_keyWidth = 74;        // 键列宽度，随面板宽度自适应
     void clearGrid();
     void ensureRow(int row);
+    void updateKeyWidth();      // 按面板宽度重算键列宽度
+    void refill();              // 用 m_current 重新填一遍属性（宽度变化后调用）
 };
 
 #endif

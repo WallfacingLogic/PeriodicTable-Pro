@@ -5,6 +5,9 @@
 #include <QStringList>
 #include <QSysInfo>
 #include <QDir>
+#include <QFile>
+#include <QElapsedTimer>
+#include <QTextStream>
 #include "mainwindow.h"
 #include "applog.h"
 
@@ -122,6 +125,47 @@ int main(int argc, char **argv) {
                 QCoreApplication::quit();
             }
         });
+    }
+
+    // 开发自检：--report <path> [--sizes WxH,WxH,...] 输出详情面板布局报告
+    const int repIdx = args.indexOf("--report");
+    if (repIdx >= 0 && repIdx + 1 < args.size()) {
+        const QString outPath = args.at(repIdx + 1);
+        QStringList sizes;
+        const int szIdx = args.indexOf("--sizes");
+        if (szIdx >= 0 && szIdx + 1 < args.size())
+            sizes = args.at(szIdx + 1).split(',', Qt::SkipEmptyParts);
+        if (sizes.isEmpty()) sizes << QString("%1x%2").arg(w.width()).arg(w.height());
+
+        QTimer::singleShot(800, &w, [&w, outPath, sizes]() {
+            QStringList all;
+            for (const QString &wh : sizes) {
+                const int x = wh.indexOf('x');
+                if (x > 0) {
+                    bool ok1 = false, ok2 = false;
+                    const int ww = wh.left(x).toInt(&ok1), hh = wh.mid(x + 1).toInt(&ok2);
+                    if (ok1 && ok2) {
+                        w.resize(ww, hh);
+                        // 等布局与 180ms 缩放定时器跑完
+                        QElapsedTimer t; t.start();
+                        while (t.elapsed() < 700) QApplication::processEvents(QEventLoop::AllEvents, 50);
+                    }
+                }
+                all << QStringLiteral("===== %1 =====").arg(wh);
+                all << w.detailReport();
+                all << QStringLiteral("-- 性能 --");
+                all << w.perfReport();
+            }
+            QFile f(outPath);
+            if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+                f.write(all.join('\n').toUtf8());
+                f.close();
+            }
+            QTextStream(stdout) << all.join('\n') << "\n";
+            QCoreApplication::quit();
+        });
+        PTLog::info() << "事件循环退出, 退出码待返回";
+        return a.exec();
     }
 
     PTLog::info() << "事件循环退出, 退出码待返回";

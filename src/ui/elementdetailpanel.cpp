@@ -12,6 +12,7 @@
 #include <QLinearGradient>
 #include <QRadialGradient>
 #include <QFontMetrics>
+#include <QStringList>
 
 // ==================== ElementHeroCard ====================
 
@@ -399,16 +400,28 @@ void ElementDetailPanel::ensureRow(int row) {
         auto *lk = new QLabel(this);
         lk->setObjectName("propKey");
         lk->setStyleSheet("color:#8fa3bd; font-size:12px; background:transparent;");
-        lk->setMinimumWidth(60);
+        lk->setFixedWidth(m_keyWidth);
+        lk->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         m_keyLabels.append(lk);
 
         auto *lv = new QLabel(this);
         lv->setObjectName("propVal");
-        lv->setStyleSheet("color:#e8eef7; font-size:13px; background:transparent;");
+        lv->setStyleSheet("color:#e8eef7; font-size:12.5px; background:transparent;");
         lv->setWordWrap(true);
+        lv->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         lv->setTextInteractionFlags(Qt::TextSelectableByMouse);
         m_valLabels.append(lv);
     }
+}
+
+// 键列宽度随面板宽度自适应：窄面板收窄到 58px，宽面板最多 92px。
+// 这样窄屏下"周期 / 族"这类长键名不会挤占数值列。
+void ElementDetailPanel::updateKeyWidth() {
+    const int avail = width() - 24 /*左右边距*/ - 8 /*列间距*/ - 5 /*滚动条*/;
+    int kw = qBound(58, int(avail * 0.30), 92);
+    if (kw == m_keyWidth) return;
+    m_keyWidth = kw;
+    for (auto *lk : m_keyLabels) lk->setFixedWidth(kw);
 }
 
 void ElementDetailPanel::clearGrid() {
@@ -424,11 +437,27 @@ void ElementDetailPanel::clearGrid() {
 
 void ElementDetailPanel::setElement(const ElementData &e) {
     PTLog::debug() << "详情面板更新: Z=" << e.atomicNumber << e.symbol << e.nameCn;
+    m_current = e;
+    m_hasCurrent = true;
     m_title->setText(QString("%1 · %2").arg(e.nameCn, e.symbol));
     m_subtitle->setText(QString("第 %1 周期  ·  第 %2 族  ·  %3")
                             .arg(e.period).arg(e.group).arg(e.category));
     m_hero->setElement(e);
+    refill();
+}
 
+// 按当前面板宽度重排版（宽度变化时由 resizeEvent 调用）
+void ElementDetailPanel::resizeEvent(QResizeEvent *e) {
+    QWidget::resizeEvent(e);
+    const int before = m_keyWidth;
+    updateKeyWidth();
+    // 键列宽度变了才需要重新填（温度行格式也随宽度切换）
+    if (m_hasCurrent && before != m_keyWidth) refill();
+}
+
+void ElementDetailPanel::refill() {
+    if (!m_hasCurrent) return;
+    const ElementData &e = m_current;
     clearGrid();
     int row = 0;
     auto add = [&](const QString &k, const QString &v) {
@@ -439,15 +468,46 @@ void ElementDetailPanel::setElement(const ElementData &e) {
         lv->setText(v);
         lk->show();
         lv->show();
-        m_grid->addWidget(lk, row, 0, Qt::AlignTop | Qt::AlignLeft);
-        m_grid->addWidget(lv, row, 1, Qt::AlignTop);
+        m_grid->addWidget(lk, row, 0, Qt::AlignTop | Qt::AlignRight);
+        m_grid->addWidget(lv, row, 1, Qt::AlignTop | Qt::AlignLeft);
         m_grid->setRowMinimumHeight(row, 26);
         row++;
     };
 
     const QString dash = QStringLiteral("—");
-    auto num = [&](double v, int prec) {
-        return v > 0.0 ? QString::number(v, 'f', prec) : dash;
+
+    // 智能数值格式：按量级选精度，绝不出现科学计数法（8.988e-05 -> 0.00008988）
+    auto fmt = [](double v) -> QString {
+        if (!(v > 0.0)) return QStringLiteral("—");
+        int prec;
+        if (v >= 1000.0)      prec = 1;
+        else if (v >= 100.0)  prec = 2;
+        else if (v >= 1.0)    prec = 4;
+        else if (v >= 0.01)   prec = 5;
+        else if (v >= 0.0001) prec = 8;
+        else                  prec = 10;
+        QString s = QString::number(v, 'f', prec);
+        if (s.contains('.')) {
+            while (s.endsWith('0')) s.chop(1);
+            if (s.endsWith('.')) s.chop(1);
+        }
+        return s;
+    };
+    // 开尔文 -> 摄氏度（保留 2 位，去掉多余 0）
+    auto kelvinToC = [](double k) -> QString {
+        double c = k - 273.15;
+        QString s = QString::number(c, 'f', 2);
+        while (s.endsWith('0')) s.chop(1);
+        if (s.endsWith('.')) s.chop(1);
+        return s;
+    };
+    // 窄面板（数值列 < 150px）下温度只显示 K，避免折行
+    const int valW = width() - 24 - m_keyWidth - 8 - 5;
+    const bool compact = valW < 150;
+    auto tempRow = [&](double k) -> QString {
+        if (!(k > 0.0)) return dash;
+        if (compact) return fmt(k) + QStringLiteral(" K");
+        return QStringLiteral("%1 K  (%2 °C)").arg(fmt(k), kelvinToC(k));
     };
 
     add("原子序数", QString::number(e.atomicNumber));
@@ -455,14 +515,15 @@ void ElementDetailPanel::setElement(const ElementData &e) {
     add("中文名", e.nameCn);
     add("英文名", e.name);
     add("分类", e.category);
-    add("原子量", QString::number(e.atomicMass, 'f', 4));
+    add("金属性", ElementDatabase::className(e.classIndex));
+    add("原子量", fmt(e.atomicMass) + QStringLiteral(" u"));
     add("周期 / 族", QString("%1 / %2").arg(e.period).arg(e.group));
     add("区块", e.block.toUpper());
     add("电子构型", e.electronConfig);
-    add("电负性", e.electronegativity > 0 ? QString::number(e.electronegativity, 'f', 2) : dash);
-    add("密度 (g/cm³)", e.density > 0 ? QString::number(e.density, 'g', 4) : dash);
-    add("熔点 (K)", num(e.meltingPoint, 2));
-    add("沸点 (K)", num(e.boilingPoint, 2));
+    add("电负性", e.electronegativity > 0 ? fmt(e.electronegativity) : dash);
+    add("密度", e.density > 0 ? fmt(e.density) + QStringLiteral(" g/cm³") : dash);
+    add("熔点", tempRow(e.meltingPoint));
+    add("沸点", tempRow(e.boilingPoint));
     add("常温状态", e.phaseAtSTP == "Solid" ? QStringLiteral("固态")
                           : e.phaseAtSTP == "Liquid" ? QStringLiteral("液态")
                           : e.phaseAtSTP == "Gas" ? QStringLiteral("气态")
@@ -471,4 +532,30 @@ void ElementDetailPanel::setElement(const ElementData &e) {
     add("发现年份", e.discovery == "Ancient" ? QStringLiteral("古代已知") : e.discovery);
 
     m_grid->setColumnStretch(1, 1);
+    m_usedRows = row;   // 记录实际使用的行数（此前漏掉，导致自检统计不到行）
+}
+
+QString ElementDetailPanel::layoutReport() const {
+    QStringList out;
+    out << QString("面板 %1x%2  hero %3x%4")
+               .arg(width()).arg(height())
+               .arg(m_hero->width()).arg(m_hero->height());
+    const QFontMetrics fmKey(m_keyLabels.isEmpty() ? font() : m_keyLabels[0]->font());
+    for (int i = 0; i < m_usedRows && i < int(m_keyLabels.size()); ++i) {
+        const QLabel *lk = m_keyLabels[i];
+        const QLabel *lv = m_valLabels[i];
+        const int keyNeed = fmKey.horizontalAdvance(lk->text());
+        const QFontMetrics fmVal(lv->font());
+        // 值可能有换行，取最长行
+        int valNeed = 0;
+        for (const QString &ln : lv->text().split('\n'))
+            valNeed = qMax(valNeed, fmVal.horizontalAdvance(ln));
+        const QString flag = (valNeed > lv->width() + 1 && !lv->wordWrap())
+                                 ? QStringLiteral("  <== 裁切")
+                                 : QString();
+        out << QString("%1: key[%2/%3] val[%4/%5]%6")
+                   .arg(lk->text()).arg(keyNeed).arg(lk->width())
+                   .arg(valNeed).arg(lv->width()).arg(flag);
+    }
+    return out.join('\n');
 }

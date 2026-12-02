@@ -7,10 +7,16 @@
 #include <QLinearGradient>
 #include <QRadialGradient>
 #include <QFontMetrics>
+#include <QElapsedTimer>
+#include <QString>
+#include <QKeyEvent>
+#include <QVariantAnimation>
+#include <QEasingCurve>
 
 PeriodicTableWidget::PeriodicTableWidget(QWidget *parent) : QWidget(parent) {
     PTLog::info() << "PeriodicTableWidget 构造";
     setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);   // 支持键盘导航
     setMinimumSize(360, 240);          // 允许随窗口自由缩小
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAttribute(Qt::WA_OpaquePaintEvent, false);
@@ -47,7 +53,28 @@ void PeriodicTableWidget::setCategoryFilter(quint32 catMask) {
     // 只重合成表格缓存（120 次 drawPixmap + 可能带 opacity），
     // 不重建任何 cell sprite —— 分类切换从 O(480 格渲染) 降到 O(120 次 blit)
     m_tableDirty = true;
+    animateDimChange();   // dim 透明度平滑过渡，避免硬切
     update();
+}
+
+// 分类切换时给表格层做一次 140 ms 的淡入：新掩码合成完后整层从 35% 透明度
+// 渐变到 100%，视觉上是柔和的过渡而不是硬切。
+// （不用逐格透明度动画：单个全局值无法同时表达"一组变亮 + 一组变暗"。）
+void PeriodicTableWidget::animateDimChange() {
+    if (!m_dimAnim) {
+        m_dimAnim = new QVariantAnimation(this);
+        m_dimAnim->setDuration(140);
+        m_dimAnim->setEasingCurve(QEasingCurve::OutCubic);
+        connect(m_dimAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+            m_dimOpacity = v.toReal();
+            update();
+        });
+    }
+    m_dimAnim->stop();
+    m_dimAnim->setStartValue(0.35);
+    m_dimAnim->setEndValue(1.0);
+    m_dimOpacity = 1.0;   // 缓存合成始终按完全不透明写，动画只作用于绘制层
+    m_dimAnim->start();
 }
 
 void PeriodicTableWidget::setFilterMode(bool useClass, quint32 mask) {
@@ -155,6 +182,7 @@ void PeriodicTableWidget::ensureBackground() {
     // 缩放期间不重建任何缓存——直接拉伸上一帧快照。
     if (m_resizing) return;
     if (m_bgLogical == size() && !m_bgPix.isNull() && !m_bgDirty) return;
+    QElapsedTimer timer; timer.start();
 
     const qreal dpr = devicePixelRatioF();
     m_bgPix = QPixmap(size() * dpr);
@@ -182,6 +210,7 @@ void PeriodicTableWidget::ensureBackground() {
     }
     m_bgDirty = false;
     m_bgLogical = size();
+    m_tBgCache = timer.elapsed();
 }
 
 // 合成完整静态画面快照（供缩放期拉伸）。仅在非缩放、缓存更新后调用。
@@ -200,7 +229,8 @@ void PeriodicTableWidget::ensureFrame() {
 void PeriodicTableWidget::ensureTableCache() {
     if (m_resizing) return; // 缩放期间不重建昂贵表格缓存
     if (!m_tableDirty && m_tableLogical == size() && !m_tablePix.isNull()) return;
-    ensureCellPix();  // 只在尺寸变化时重建 sprite；分类切换不触发
+    QElapsedTimer timer; timer.start();
+    ensureCellPix();  // 只在尺寸变化时重建正常态 sprite；分类切换不触发
     const qreal dpr = devicePixelRatioF();
     m_tablePix = QPixmap(size() * dpr);
     m_tablePix.setDevicePixelRatio(dpr);
@@ -212,13 +242,12 @@ void PeriodicTableWidget::ensureTableCache() {
     for (int i = 0; i < m_cells.size(); ++i) {
         const Cell &cell = m_cells[i];
         const bool sel = cell.z == m_selectedZ;
-        const QPixmap &cp = cell.placeholder ? m_cellPix[i]
-                              : (sel ? m_cellPixSel[i] : m_cellPix[i]);
+        const QPixmap &cp = statePix(i, false, sel);
         // dim 格子用低透明度 blit，sprite 本身不含 dim 态
-        if (!cell.placeholder) {
+        if (!cell.placeholder && !sel) {
             const ElementData &e = ElementDatabase::elementAt(cell.elementIndex);
             if (isDimmed(e.categoryIndex, e.classIndex))
-                p.setOpacity(0.22);
+                p.setOpacity(m_dimOpacity);
         }
         p.drawPixmap(cell.rect.topLeft(), cp);
         p.setOpacity(1.0);
@@ -226,17 +255,37 @@ void PeriodicTableWidget::ensureTableCache() {
     drawLegend(p);
     m_tableLogical = size();
     m_tableDirty = false;
+    m_tTableCache = timer.elapsed();
+    ++m_tableCacheCount;
+}
+
+QString PeriodicTableWidget::perfReport() const {
+    return QStringLiteral(
+        "sprite 构建 %1 次，最近 %2 ms（正常态 120 张，悬停/选中懒渲染: hover %3 / sel %4）\n"
+        "表格缓存合成 %5 次，最近 %6 ms\n"
+        "背景缓存构建 %7 ms\n"
+        "格子边长 %8 px，格子总数 %9")
+        .arg(m_spriteBuildCount).arg(m_tSpriteBuild)
+        .arg(m_lazyHoverCount).arg(m_lazySelCount)
+        .arg(m_tableCacheCount).arg(m_tTableCache)
+        .arg(m_tBgCache)
+        .arg(m_side).arg(m_cells.size());
 }
 
 // 预渲染每个格子为独立小图：paint 时只需 drawPixmap，避免重复建路径/渐变/字体
 // sprite 不参与 dim 判断——dim 在 ensureTableCache 合成时用 setOpacity 实现，
 // 这样 setCategoryFilter 只需置 m_tableDirty，零 sprite 重建，分类切换即时。
-// 内部用一个"全选 mask 局部替身"渲染，保证 drawCell 走正常态分支。
+// 只有正常态一次性全渲染；悬停/选中/选中悬停三态按需懒渲染（见 statePix）。
 void PeriodicTableWidget::ensureCellPix() {
     if (!m_cellPixDirty && m_cellPix.size() == m_cells.size()) return;
+    QElapsedTimer timer; timer.start();
     const qreal dpr = devicePixelRatioF();
     const int n = m_cells.size();
     m_cellPix.resize(n);
+    // 三态懒缓存先清空，用到时再填
+    m_cellPixHover.clear();
+    m_cellPixSel.clear();
+    m_cellPixSelHover.clear();
     m_cellPixHover.resize(n);
     m_cellPixSel.resize(n);
     m_cellPixSelHover.resize(n);
@@ -244,33 +293,75 @@ void PeriodicTableWidget::ensureCellPix() {
     // 临时把掩码换成全选，让 drawCell 渲染正常态（dim 由合成时 opacity 处理）
     // 关键：保持 m_useClass 不变，这样 sprite 颜色按当前分类模式取色（化学/金属性）
     const quint32 savedMask = m_useClass ? m_classMask : m_catMask;
-    if (m_useClass) const_cast<PeriodicTableWidget*>(this)->m_classMask = ElementDatabase::kAllClasses;
-    else const_cast<PeriodicTableWidget*>(this)->m_catMask = ElementDatabase::kAllCategories;
+    if (m_useClass) m_classMask = ElementDatabase::kAllClasses;
+    else m_catMask = ElementDatabase::kAllCategories;
 
     for (int i = 0; i < n; ++i) {
         const Cell &cell = m_cells[i];
         const QRect r = cell.rect;
-        const QSize pixSize = QSize(r.size() * dpr);
-        auto render = [&](bool hover, bool sel) -> QPixmap {
-            QPixmap pm(pixSize);
-            pm.setDevicePixelRatio(dpr);
-            pm.fill(Qt::transparent);
-            QPainter p(&pm);
-            p.setRenderHint(QPainter::Antialiasing, true);
-            p.setRenderHint(QPainter::TextAntialiasing, true);
-            p.translate(-r.topLeft());
-            drawCell(p, cell, hover, sel);
-            return pm;
-        };
-        m_cellPix[i] = render(false, false);
-        m_cellPixHover[i] = render(true, false);
-        m_cellPixSel[i] = render(false, true);
-        m_cellPixSelHover[i] = render(true, true);
+        QPixmap pm(QSize(r.size() * dpr));
+        pm.setDevicePixelRatio(dpr);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setRenderHint(QPainter::TextAntialiasing, true);
+        p.translate(-r.topLeft());
+        drawCell(p, cell, false, false);
+        m_cellPix[i] = pm;
     }
 
-    if (m_useClass) const_cast<PeriodicTableWidget*>(this)->m_classMask = savedMask;
-    else const_cast<PeriodicTableWidget*>(this)->m_catMask = savedMask;
+    if (m_useClass) m_classMask = savedMask;
+    else m_catMask = savedMask;
     m_cellPixDirty = false;
+    m_tSpriteBuild = timer.elapsed();
+    ++m_spriteBuildCount;
+}
+
+// 取指定状态的 sprite；未渲染则就地渲染。120 格里最多只有一个格子处于选中态，
+// 悬停也只有一个，因此这里的按需渲染把启动成本从 480 张降到 ~121 张。
+const QPixmap &PeriodicTableWidget::statePix(int idx, bool hover, bool sel) const {
+    auto &vec = sel ? (hover ? m_cellPixSelHover : m_cellPixSel)
+                    : (hover ? m_cellPixHover : m_cellPix);
+    if (idx < 0 || idx >= vec.size()) return m_cellPix[0];
+
+    // 占位符与正常态共用（drawCell 对 placeholder 忽略 hover/sel）
+    if (!(hover || sel) || m_cells[idx].placeholder) {
+        if (vec[idx].isNull()) vec[idx] = m_cellPix[idx];
+        return vec[idx];
+    }
+
+    if (!vec[idx].isNull()) return vec[idx];
+
+    if (hover) ++m_lazyHoverCount; else ++m_lazySelCount;
+    const Cell &cell = m_cells[idx];
+    const QRect r = cell.rect;
+    const qreal dpr = devicePixelRatioF();
+    QPixmap pm(QSize(r.size() * dpr));
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+    p.translate(-r.topLeft());
+    drawCell(p, cell, hover, sel);
+    vec[idx] = pm;
+    return vec[idx];
+}
+
+// 按边长生成一组字体并缓存：drawCell 每次调用都新建 QFont 会有可观开销
+void PeriodicTableWidget::ensureCellFonts(int side) const {
+    if (m_fonts.side == side) return;
+    m_fonts.side = side;
+    m_fonts.num.setBold(true);
+    m_fonts.num.setPixelSize(qMax(8, side / 4));
+    m_fonts.sym = m_fonts.num;
+    m_fonts.sym.setPixelSize(qMax(10, side / 3));
+    m_fonts.name = m_fonts.num;
+    m_fonts.name.setPixelSize(qMax(7, side / 5));
+    m_fonts.name.setBold(false);
+    m_fonts.ph = m_fonts.num;
+    m_fonts.ph.setPixelSize(qMax(7, (side - 2) / 6));
+    m_fonts.ph.setBold(false);
 }
 
 int PeriodicTableWidget::hitTest(const QPoint &pt) const {
@@ -322,16 +413,61 @@ void PeriodicTableWidget::mouseMoveEvent(QMouseEvent *e) {
 
 void PeriodicTableWidget::leaveEvent(QEvent *) { refreshHover(0); }
 
+void PeriodicTableWidget::selectByZ(int z) {
+    if (z < 1 || z > 118) return;
+    if (m_selectedZ == z) return;
+    m_selectedZ = z;
+    m_tableDirty = true;
+    update();
+    emit elementSelected(z);
+}
+
 void PeriodicTableWidget::mousePressEvent(QMouseEvent *e) {
     const int z = hitTest(e->pos());
     if (z) {
         PTLog::info() << "点击元素 Z=" << z;
-        m_selectedZ = z;
-        m_tableDirty = true;
-        m_cellPixDirty = false;  // 选中态已有预渲染小图，无需重建
-        update();
-        emit elementSelected(z);
+        setFocus(Qt::MouseFocusReason);
+        selectByZ(z);
     }
+}
+
+void PeriodicTableWidget::keyPressEvent(QKeyEvent *e) {
+    // 方向键在周期表内按"周期/族"移动，Home 回到 H，End 到 Og
+    const int cur = m_selectedZ > 0 ? m_selectedZ : 1;
+    const ElementData *e0 = ElementDatabase::byAtomicNumber(cur);
+    if (!e0) { QWidget::keyPressEvent(e); return; }
+
+    int tr = e0->period - 1;
+    int tc = e0->group - 1;
+    const bool lanth = (cur >= 57 && cur <= 71);
+    const bool actin = (cur >= 89 && cur <= 103);
+    if (lanth) { tr = 7; tc = 2 + (cur - 57); }
+    if (actin) { tr = 8; tc = 2 + (cur - 89); }
+
+    bool moved = false;
+    switch (e->key()) {
+    case Qt::Key_Left:  --tc; moved = true; break;
+    case Qt::Key_Right: ++tc; moved = true; break;
+    case Qt::Key_Up:    --tr; moved = true; break;
+    case Qt::Key_Down:  ++tr; moved = true; break;
+    case Qt::Key_Home:  selectByZ(1); return;
+    case Qt::Key_End:   selectByZ(118); return;
+    default: QWidget::keyPressEvent(e); return;
+    }
+    if (!moved) return;
+
+    // 在命中网格上找最近的非空格子（f 区第 8/9 行，主表 0..6 行）
+    if (tr < 0) tr = 0;
+    if (tr > 9) tr = 9;
+    tc = qBound(0, tc, 17);
+    int found = m_hitGrid[tr * 18 + tc];
+    // 该格为空时向左右两侧逐步搜索，避免卡住
+    for (int d = 1; d <= 17 && found == 0; ++d) {
+        if (tc - d >= 0) found = m_hitGrid[tr * 18 + (tc - d)];
+        if (found) break;
+        if (tc + d < 18) found = m_hitGrid[tr * 18 + (tc + d)];
+    }
+    if (found > 0) selectByZ(found);
 }
 
 void PeriodicTableWidget::drawAxisLabels(QPainter &p) const {
@@ -354,6 +490,7 @@ void PeriodicTableWidget::drawAxisLabels(QPainter &p) const {
 void PeriodicTableWidget::drawCell(QPainter &p, const Cell &cell, bool hover, bool sel) const {
     const QRect r = cell.rect;
     const int side = m_side;
+    ensureCellFonts(side);
 
     if (cell.placeholder) {
         QPainterPath path;
@@ -362,16 +499,12 @@ void PeriodicTableWidget::drawCell(QPainter &p, const Cell &cell, bool hover, bo
         p.setPen(QPen(QColor(148, 163, 184, 60), 1.0, Qt::DashLine));
         p.drawPath(path);
         p.setPen(QColor(148, 163, 184, 150));
-        QFont pf = p.font();
-        pf.setPixelSize(qMax(7, r.height() / 6));
-        p.setFont(pf);
+        p.setFont(m_fonts.ph);
         p.drawText(r, Qt::AlignCenter, cell.placeholderText);
         return;
     }
 
     const ElementData &e = ElementDatabase::elementAt(cell.elementIndex);
-    // dim 只影响文字颜色（sprite 渲染时 m_catMask 临时为全选，故此处 dim 恒 false）
-    const bool dim = false;
 
     // 配色：金属性分类模式用独立 classColor，否则用原化学分类 color
     QColor base = m_useClass ? ElementDatabase::classColor(e.classIndex) : e.color;
@@ -396,21 +529,15 @@ void PeriodicTableWidget::drawCell(QPainter &p, const Cell &cell, bool hover, bo
     p.drawPath(path);
 
     QColor txt = QColor(15, 23, 42);
-    if (sel) txt = QColor(15, 23, 42);
     p.setPen(txt);
 
-    QFont f = p.font();
-    f.setBold(true);
-    f.setPixelSize(qMax(8, r.height() / 4));
-    p.setFont(f);
+    p.setFont(m_fonts.num);
     p.drawText(r.adjusted(2, 1, -2, -2), Qt::AlignTop | Qt::AlignLeft, QString::number(e.atomicNumber));
 
-    QFont f2 = f; f2.setPixelSize(qMax(10, r.height() / 3));
-    p.setFont(f2);
+    p.setFont(m_fonts.sym);
     p.drawText(r, Qt::AlignCenter, e.symbol);
 
-    QFont f3 = f; f3.setPixelSize(qMax(7, r.height() / 5)); f3.setBold(false);
-    p.setFont(f3);
+    p.setFont(m_fonts.name);
     p.drawText(r.adjusted(0, 0, 0, -1), Qt::AlignBottom | Qt::AlignCenter, e.nameCn);
 }
 
@@ -455,6 +582,9 @@ void PeriodicTableWidget::drawLegend(QPainter &p) const {
 void PeriodicTableWidget::paintHoverCard(QPainter &p, const QRect &r) const {
     const ElementData *e = ElementDatabase::byAtomicNumber(m_hoverZ);
     if (!e) return;
+    // 悬停卡配色跟随当前分类体系：金属性模式下用 classColor，与格子一致
+    const QColor accent = m_useClass ? ElementDatabase::classColor(e->classIndex) : e->color;
+    const QString catText = m_useClass ? ElementDatabase::className(e->classIndex) : e->category;
     QPainterPath path;
     path.addRoundedRect(r, 12, 12);
     p.save();
@@ -462,8 +592,8 @@ void PeriodicTableWidget::paintHoverCard(QPainter &p, const QRect &r) const {
     p.fillPath(path, QColor(16, 24, 42, 226));
     {
         QRadialGradient g(r.topLeft() + QPointF(30, 0), 130);
-        g.setColorAt(0.0, QColor(e->color.red(), e->color.green(), e->color.blue(), 90));
-        g.setColorAt(1.0, QColor(e->color.red(), e->color.green(), e->color.blue(), 0));
+        g.setColorAt(0.0, QColor(accent.red(), accent.green(), accent.blue(), 90));
+        g.setColorAt(1.0, QColor(accent.red(), accent.green(), accent.blue(), 0));
         p.fillPath(path, g);
     }
     {
@@ -490,8 +620,8 @@ void PeriodicTableWidget::paintHoverCard(QPainter &p, const QRect &r) const {
     QFont fe = f; fe.setPixelSize(11); p.setFont(fe);
     p.setPen(QColor(148, 163, 184));
     p.drawText(QRect(r.left() + 84, r.top() + 50, r.width() - 96, 18), Qt::AlignLeft | Qt::AlignVCenter, e->name);
-    p.setPen(QColor(e->color.lighter(140)));
-    p.drawText(QRect(r.left() + 14, r.bottom() - 26, r.width() - 28, 18), Qt::AlignLeft | Qt::AlignVCenter, e->category);
+    p.setPen(QColor(accent.lighter(140)));
+    p.drawText(QRect(r.left() + 14, r.bottom() - 26, r.width() - 28, 18), Qt::AlignLeft | Qt::AlignVCenter, catText);
 }
 
 void PeriodicTableWidget::paintEvent(QPaintEvent *e) {
@@ -519,20 +649,23 @@ void PeriodicTableWidget::paintEvent(QPaintEvent *e) {
     p.setRenderHint(QPainter::TextAntialiasing, true);
     p.setClipRect(exposed);
     p.drawPixmap(0, 0, m_bgPix);
+    // 表格层淡入（分类切换时 m_dimOpacity 从 0.35 缓动到 1.0）
+    p.setOpacity(m_dimOpacity);
     p.drawPixmap(0, 0, m_tablePix);
+    p.setOpacity(1.0);
 
     if (m_hoverZ != 0) {
         const Cell *hc = (m_hoverZ >= 1 && m_hoverZ <= 118) ? m_cellByZ[m_hoverZ] : nullptr;
         if (hc && !hc->placeholder) {
-            // 从预渲染小图取悬停/选中态，避免重走 drawCell
+            // 从懒缓存取悬停/选中态 sprite，未渲染则就地渲染
             int idx = int(hc - m_cells.constData());
             bool sel = hc->z == m_selectedZ;
-            const QPixmap &cp = sel ? m_cellPixSelHover[idx] : m_cellPixHover[idx];
+            const QPixmap &cp = statePix(idx, true, sel);
             if (!cp.isNull()) {
                 // dim 分类下的悬停格也用低透明度，与表格一致
                 const ElementData &e = ElementDatabase::elementAt(hc->elementIndex);
-                if (isDimmed(e.categoryIndex, e.classIndex))
-                    p.setOpacity(0.22);
+                if (!sel && isDimmed(e.categoryIndex, e.classIndex))
+                    p.setOpacity(m_dimOpacity);
                 p.drawPixmap(hc->rect.topLeft(), cp);
                 p.setOpacity(1.0);
             }

@@ -7,6 +7,8 @@
 #include <QTimer>
 #include "elementdata.h"
 
+class QVariantAnimation;
+
 class PeriodicTableWidget : public QWidget {
     Q_OBJECT
 public:
@@ -17,7 +19,11 @@ public:
     void setFilterMode(bool useClass, quint32 mask);
     bool filterUsesClass() const { return m_useClass; }
     void demoHover(int z);
+    void selectByZ(int z);           // 程序化选中（键盘导航 / 搜索跳转共用）
+    int selectedZ() const { return m_selectedZ; }
     QSize sizeHint() const override;
+    // 开发自检：返回缓存构建耗时（毫秒），用于量化性能优化
+    QString perfReport() const;
 signals:
     void elementSelected(int atomicNumber);
 protected:
@@ -26,6 +32,8 @@ protected:
     void mouseMoveEvent(QMouseEvent *e) override;
     void leaveEvent(QEvent *e) override;
     void resizeEvent(QResizeEvent *e) override;
+    void keyPressEvent(QKeyEvent *e) override;
+    bool focusNextPrevChild(bool next) override { Q_UNUSED(next) return false; }
 private:
     struct Cell {
         QRect rect;
@@ -68,15 +76,36 @@ private:
     QSize m_tableLogical;
     bool m_tableDirty = true;
     // 每个格子的预渲染小图（含圆角/渐变/高光/边框/文字），尺寸变化时整体重建。
-    // paint 时只需 drawPixmap，避免每次重绘都重建 QPainterPath/渐变/字体。
-    // sprite 不含 dim 态：dim 由合成时 setOpacity 低透明度 blit 实现，
-    // 分类切换零 sprite 重建，setCategoryFilter 只标 table 脏。
-    QVector<QPixmap> m_cellPix;          // 与 m_cells 同序（正常态 / placeholder）
-    QVector<QPixmap> m_cellPixHover;     // 悬停态
-    QVector<QPixmap> m_cellPixSel;       // 选中态
-    QVector<QPixmap> m_cellPixSelHover;  // 选中+悬停
+    // 正常态一次性渲染；悬停态 / 选中态 / 选中+悬停态**按需懒渲染**，
+    // 绝大多数格子永远不会被选中，省下约 75% 的 sprite 渲染与内存。
+    // sprite 不含 dim 态：dim 由合成时 setOpacity 低透明度 blit 实现。
+    mutable QVector<QPixmap> m_cellPix;          // 与 m_cells 同序（正常态 / placeholder）
+    mutable QVector<QPixmap> m_cellPixHover;     // 悬停态（懒）
+    mutable QVector<QPixmap> m_cellPixSel;       // 选中态（懒）
+    mutable QVector<QPixmap> m_cellPixSelHover;  // 选中+悬停（懒）
     bool m_cellPixDirty = true;
+    // 取指定状态的 sprite；未渲染则就地渲染后返回。返回引用避免拷贝。
+    const QPixmap &statePix(int idx, bool hover, bool sel) const;
     void ensureCellPix();
+    // 按格子边长缓存的字体，避免每次绘制都新建 QFont
+    struct CellFonts {
+        int side = -1;
+        QFont num;    // 原子序数
+        QFont sym;    // 元素符号
+        QFont name;   // 中文名
+        QFont ph;     // 占位符 57-71
+    };
+    mutable CellFonts m_fonts;
+    void ensureCellFonts(int side) const;
+
+    // 性能计时（自检用）
+    mutable qint64 m_tSpriteBuild = 0;   // 正常态 sprite 全量构建耗时
+    mutable int m_spriteBuildCount = 0;  // 累计构建次数
+    mutable qint64 m_tTableCache = 0;    // 表格缓存合成耗时
+    mutable qint64 m_tBgCache = 0;       // 背景缓存构建耗时
+    mutable int m_tableCacheCount = 0;
+    mutable int m_lazyHoverCount = 0;    // 懒渲染悬停态次数
+    mutable int m_lazySelCount = 0;      // 懒渲染选中态次数
     // 最近一帧完整合成画面（背景+表格）。缩放期间直接把它拉伸 blit，
     // 保留玻璃/圆角/抗锯齿全部质感，且每帧只有一次 GPU 纹理缩放，极快。
     QPixmap m_framePix;
@@ -89,6 +118,11 @@ private:
     QTimer m_resizeTimer;
     bool m_resizing = false;
     void beginResizing();
+
+    // 分类切换淡入：dim 透明度从上一帧值平滑过渡到目标值（0.22 / 1.0）
+    QVariantAnimation *m_dimAnim = nullptr;
+    qreal m_dimOpacity = 1.0;   // 当前用于 dim 格子的透明度
+    void animateDimChange();
 
     // 悬停锚定区域（脏矩形用；浮卡锚定到格子，不跟随鼠标）
     QRect m_lastHoverRect;

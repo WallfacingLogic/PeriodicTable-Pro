@@ -56,3 +56,13 @@ desktop.ini
 *.png.tmp
 export_*.ps1
 test-*.png
+# 开发自检产物（截图 / 布局报告 / 性能报告）
+shot-*.png
+crop-*.png
+v-*.png
+w-*.png
+z-*.png
+p1*.png
+report*.txt
+perf.txt
+final*.txt

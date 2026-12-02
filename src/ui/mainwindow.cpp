@@ -213,6 +213,14 @@ void MainWindow::demoHover(int z) {
     if (m_table) m_table->demoHover(z);
 }
 
+QString MainWindow::detailReport() const {
+    return m_detail ? m_detail->layoutReport() : QStringLiteral("(无详情面板)");
+}
+
+QString MainWindow::perfReport() const {
+    return m_table ? m_table->perfReport() : QStringLiteral("(无表格)");
+}
+
 void MainWindow::onElementSelected(int z) {
     if (const ElementData *e = ElementDatabase::byAtomicNumber(z)) {
         PTLog::debug() << "选中元素 Z=" << z << e->symbol << e->nameCn;

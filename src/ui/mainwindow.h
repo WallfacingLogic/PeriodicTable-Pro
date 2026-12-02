@@ -19,6 +19,8 @@ class MainWindow : public QMainWindow {
 public:
     explicit MainWindow(QWidget *parent=nullptr);
     void demoHover(int z); // 开发自检：模拟悬停
+    QString detailReport() const; // 开发自检：详情面板布局报告
+    QString perfReport() const;   // 开发自检：渲染性能报告
 private slots:
     void onElementSelected(int z);
     void onSearch();
