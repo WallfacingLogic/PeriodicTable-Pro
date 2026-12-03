@@ -169,10 +169,10 @@ jobs:
           done
 
           cp resources/PeriodicTable.png "$PKG/periodic-table.png"
-          cp linux/run-selfcontained.sh "$PKG/run.sh"
-          cp linux/install-user.sh linux/uninstall-user.sh "$PKG/"
-          cp linux/PORTABLE-README.md "$PKG/README.md"
-          cp linux/periodic-table.desktop "$PKG/"
+          cp packaging/linux/run.sh "$PKG/run.sh"
+          cp packaging/linux/install-user.sh packaging/linux/uninstall-user.sh "$PKG/"
+          cp docs/PORTABLE-README.md "$PKG/README.md"
+          cp packaging/linux/periodic-table.desktop "$PKG/"
           chmod +x "$PKG/PeriodicTable" "$PKG"/*.sh
 
           tar -czf "dist/$NAME.tar.gz" -C dist "$NAME"

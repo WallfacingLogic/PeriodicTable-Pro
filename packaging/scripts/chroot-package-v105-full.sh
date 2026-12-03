@@ -83,11 +83,12 @@ done
 
 echo "=== resources / scripts / fonts ==="
 cp /tmp/pt-build-src/resources/PeriodicTable.png "$PKG/periodic-table.png"
-cp "$SRC/linux/periodic-table.desktop" "$PKG/" 2>/dev/null || true
-cp "$SRC/linux/run-selfcontained.sh" "$PKG/run.sh"
-cp "$SRC/linux/install-user.sh" "$PKG/"
-cp "$SRC/linux/uninstall-user.sh" "$PKG/" 2>/dev/null || true
-cp "$SRC/linux/PORTABLE-README.md" "$PKG/README.md" 2>/dev/null || true
+PKG_LINUX="$SRC/packaging/linux"
+cp "$PKG_LINUX/periodic-table.desktop" "$PKG/" 2>/dev/null || true
+cp "$PKG_LINUX/run.sh" "$PKG/run.sh"
+cp "$PKG_LINUX/install-user.sh" "$PKG/"
+cp "$PKG_LINUX/uninstall-user.sh" "$PKG/" 2>/dev/null || true
+cp "$SRC/docs/PORTABLE-README.md" "$PKG/README.md" 2>/dev/null || true
 OLD=/tmp/pt-uos-audit/PeriodicTable-1.0.2-linux-x64/fonts
 if [ -d "$OLD" ]; then
   cp "$OLD"/NotoSansSC-*.otf "$PKG/fonts/"
