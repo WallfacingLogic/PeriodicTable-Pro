@@ -324,17 +324,61 @@ quint32 ElementDatabase::searchFirstMask(const QString &q, quint32 catMask) {
 quint32 ElementDatabase::searchFirstMaskEx(const QString &q, quint32 mask, bool useClass) {
     const auto &v = allElements();
     const QString needle = q.trimmed().toLower();
+    if (needle.isEmpty()) {
+        // 空查询：返回当前掩码内第一个元素
+        for (int i = 0; i < v.size(); ++i) {
+            const ElementData &e = v[i];
+            const quint32 idx = useClass ? e.classIndex : e.categoryIndex;
+            const quint32 count = useClass ? kClassCount : kCatCount;
+            if (mask == 0 || idx >= count || !(mask & (quint32(1) << idx))) continue;
+            return quint32(i);
+        }
+        return kElementCount;
+    }
+
+    // 按匹配质量打分，选择得分最高的元素：
+    //   100 精确符号 (h -> H)
+    //    80 符号前缀 (h -> He?)
+    //    70 原子序数精确
+    //    60 中文名精确
+    //    50 符号包含 / 英文名前缀
+    //    40 英文名包含
+    //    30 中文名包含 / 原子序数包含
+    int bestScore = -1;
+    quint32 bestIdx = kElementCount;
     for (int i = 0; i < v.size(); ++i) {
         const ElementData &e = v[i];
         const quint32 idx = useClass ? e.classIndex : e.categoryIndex;
         const quint32 count = useClass ? kClassCount : kCatCount;
         if (mask == 0 || idx >= count || !(mask & (quint32(1) << idx))) continue;
-        if (needle.isEmpty()) return quint32(i);
-        if (QString::number(e.atomicNumber).contains(needle)) return quint32(i);
-        if (e.nameCn.contains(needle)) return quint32(i);
-        if (e.symbolLower.contains(needle) || e.nameLower.contains(needle)) return quint32(i);
+
+        int score = -1;
+        const QString zStr = QString::number(e.atomicNumber);
+        if (e.symbolLower == needle) {
+            score = 100;
+        } else if (e.symbolLower.startsWith(needle)) {
+            score = 80;
+        } else if (zStr == needle) {
+            score = 70;
+        } else if (e.nameCn == needle) {
+            score = 60;
+        } else if (e.symbolLower.contains(needle)) {
+            score = 50;
+        } else if (e.nameLower.startsWith(needle)) {
+            score = 50;
+        } else if (e.nameLower.contains(needle)) {
+            score = 40;
+        } else if (e.nameCn.contains(needle) || zStr.contains(needle)) {
+            score = 30;
+        }
+
+        if (score > bestScore) {
+            bestScore = score;
+            bestIdx = quint32(i);
+            if (bestScore == 100) break; // 精确符号命中，不可能更好
+        }
     }
-    return kElementCount;
+    return bestIdx;
 }
 
 quint32 ElementDatabase::findNext(quint32 start, const QString &q, quint32 catIdx) {
