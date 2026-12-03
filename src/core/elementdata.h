@@ -24,6 +24,7 @@ struct ElementData {
     QString phaseAtSTP;       // Solid/Liquid/Gas
     int valenceElectrons = 0;
     QColor color;             // 用于显示的渐变主色（化学分类配色）
+    QString valences;         // 常见化合价，如 "+1 +2" / "-2 +4 +6" / "0"
     quint32 categoryIndex = 0; // 0..9，初始化时按 category 计算
 
     // 第二套分类：金属性分类（0=金属 1=非金属 2=稀有气体），由 category 推导

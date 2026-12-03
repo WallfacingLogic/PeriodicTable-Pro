@@ -134,6 +134,36 @@ const ElementData kRaw[] = {
 
 const quint32 kElementCount = quint32(sizeof(kRaw) / sizeof(kRaw[0]));
 
+// 常见化合价（按原子序数索引，1..118；超重元素未知者标"未知"）。
+// 每格为空格分隔的多个常见价态，正负号后置显示，如 "+1 +2"、"-2 +4 +6"。
+static const char *const kValences[kElementCount + 1] = {
+    "",                                                    // 0 (占位)
+    "+1 -1",   "0",       "+1",      "+2",      "+3",      // 1-5   H He Li Be B
+    "+4 -4",   "-3 +1 +2 +3 +4 +5", "-2 -1",   "-1",      "0",       // 6-10  C N O F Ne
+    "+1",      "+2",      "+3",      "+4 -4",   "-3 +3 +5",// 11-15 Na Mg Al Si P
+    "-2 +4 +6","-1 +1 +3 +5 +7","0", "+1",      "+2",      // 16-20 S Cl Ar K Ca
+    "+3",      "+2 +3 +4", "+2 +3 +4 +5", "+2 +3 +6", "+2 +3 +4 +6 +7", // 21-25 Sc Ti V Cr Mn
+    "+2 +3",   "+2 +3",   "+2 +3",   "+1 +2",   "+2",      // 26-30 Fe Co Ni Cu Zn
+    "+3",      "+2 +4",   "-3 +3 +5", "-2 +4 +6", "-1 +1 +5",// 31-35 Ga Ge As Se Br
+    "0 +2",    "+1",      "+2",      "+3",      "+4",      // 36-40 Kr Rb Sr Y Zr
+    "+3 +5",   "+4 +6",   "+4 +7",   "+3 +4 +8", "+3",     // 41-45 Nb Mo Tc Ru Rh
+    "+2 +4",   "+1",      "+2",      "+3",      "+2 +4",   // 46-50 Pd Ag Cd In Sn
+    "-3 +3 +5","-2 +4 +6", "-1 +1 +5 +7", "0 +2 +4 +6", "+1",// 51-55 Sb Te I Xe Cs
+    "+2",      "+3",      "+3 +4",   "+3",      "+3",      // 56-60 Ba La Ce Pr Nd
+    "+3",      "+2 +3",   "+2 +3",   "+3",      "+3 +4",   // 61-65 Pm Sm Eu Gd Tb
+    "+3",      "+3",      "+3",      "+3",      "+2 +3",   // 66-70 Dy Ho Er Tm Yb
+    "+3",      "+4",      "+5",      "+4 +6",   "+4 +7",   // 71-75 Lu Hf Ta W Re
+    "+4 +8",   "+3 +4",   "+2 +4",   "+1 +3",   "+1 +2",   // 76-80 Os Ir Pt Au Hg
+    "+1 +3",   "+2 +4",   "+3 +5",   "+2 +4 +6", "-1 +1",  // 81-85 Tl Pb Bi Po At
+    "0",       "+1",      "+2",      "+3",      "+4",      // 86-90 Rn Fr Ra Ac Th
+    "+4 +5",   "+3 +4 +5 +6", "+4 +5 +6", "+3 +4 +5 +6", "+3 +4", // 91-95 Pa U Np Pu Am
+    "+3",      "+3 +4",   "+3",      "+3",      "+3",      // 96-100 Cm Bk Cf Es Fm
+    "+2 +3",   "+2",      "+3",      "+4",      "+5",      // 101-105 Md No Lr Rf Db
+    "+6",      "+7",      "+8",      "未知",    "未知",    // 106-110 Sg Bh Hs Mt Ds
+    "未知",    "+2 +4 +6", "+1 +3",   "+2 +4",   "+3 +5",   // 111-115 Rg Cn Nh Fl Mc
+    "-2 +4 +6", "-1 +1 +3 +5", "0"                        // 116-118 Lv Ts Og
+};
+
 // O(1) 原子序数查表：byZ[z] 指向 kRaw 中 atomicNumber == z 的元素（z 从 1 开始）
 static const ElementData * const *buildByZTable() {
     static const ElementData *table[kElementCount + 1] = {};
@@ -160,6 +190,11 @@ QVector<ElementData> buildElements() {
             if (e.category == QString::fromUtf8(kCatNames[c])) { e.categoryIndex = c; break; }
         }
         e.classIndex = ElementDatabase::classIndexOfCategory(e.category);
+        // 常见化合价：按原子序数索引查表
+        const int z = e.atomicNumber;
+        e.valences = (z >= 1 && z <= int(kElementCount))
+                         ? QString::fromUtf8(kValences[z])
+                         : QStringLiteral("未知");
         // 预计算小写副本，搜索热路径直接查
         e.symbolLower = e.symbol.toLower();
         e.nameLower = e.name.toLower();

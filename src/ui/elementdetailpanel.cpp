@@ -529,6 +529,7 @@ void ElementDetailPanel::refill() {
                           : e.phaseAtSTP == "Gas" ? QStringLiteral("气态")
                           : QStringLiteral("未知"));
     add("价电子数", QString::number(e.valenceElectrons));
+    add("化合价", e.valences.isEmpty() ? QStringLiteral("未知") : e.valences);
     add("发现年份", e.discovery == "Ancient" ? QStringLiteral("古代已知") : e.discovery);
 
     m_grid->setColumnStretch(1, 1);
