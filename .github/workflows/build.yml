@@ -153,13 +153,23 @@ jobs:
 
           # CJK font subset covering all 118 element names (incl. extension chars)
           python3 - <<'PY'
-          import glob
+          import glob, os
           chars = set(chr(i) for i in range(0x20, 0x7f))
           for c in "，。、；：？！“”‘’（）《》〈〉【】·—…￥％＃＆＠～²³¹⁰⁻×℃":
               chars.add(c)
-          for p in glob.glob('*.cpp') + glob.glob('*.h'):
-              chars.update(ch for ch in open(p, encoding='utf-8').read() if ord(ch) > 127)
+          # 源码已重组到 src/ 下，递归收集所有 cpp/h 里的非 ASCII 字符
+          srcs = []
+          for root, _, files in os.walk('src'):
+              for f in files:
+                  if f.endswith(('.cpp', '.h')):
+                      srcs.append(os.path.join(root, f))
+          if not srcs:
+              raise SystemExit('no sources found under src/')
+          for p in srcs:
+              chars.update(ch for ch in open(p, encoding='utf-8', errors='ignore').read()
+                           if ord(ch) > 127)
           open('/tmp/charset.txt', 'w', encoding='utf-8').write(''.join(sorted(chars)))
+          print(f'charset: {len(chars)} chars from {len(srcs)} sources')
           PY
           for w in Regular Bold; do
             python3 -m fontTools.subset "/usr/share/fonts/opentype/noto/NotoSansCJK-${w}.ttc" \
@@ -182,7 +192,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          bash scripts/build-deb.sh "${GITHUB_REF_NAME#v}" "$PWD"
+          bash packaging/scripts/build-deb.sh "${GITHUB_REF_NAME#v}" "$PWD"
           dpkg-deb -f dist/*.deb Depends
           ls -lh dist/*.deb
 
@@ -220,6 +230,8 @@ jobs:
         with:
           files: out/*
           generate_release_notes: true
+          # 手动 gh release 创建的 v1.0.6 已存在，允许覆盖同名资产而不是报错
+          overwrite_files: true
           body: |
             ## 元素周期表 Pro ${{ github.ref_name }}
 
