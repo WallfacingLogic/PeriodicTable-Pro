@@ -281,9 +281,9 @@ const ElementData &ElementDatabase::elementAt(quint32 idx) {
 }
 
 const ElementData *ElementDatabase::byAtomicNumber(int z) {
-    const auto *const *table = buildByZTable();
     if (z < 1 || z > int(kElementCount)) return nullptr;
-    return table[z];
+    const auto &v = allElements();
+    return &v[int(z - 1)];
 }
 
 const ElementData *ElementDatabase::bySymbol(const QString &sym) {
