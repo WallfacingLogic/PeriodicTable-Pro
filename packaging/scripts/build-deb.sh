@@ -39,7 +39,7 @@ fi
 UNPACK="$WORK/unpack"
 mkdir -p "$UNPACK"
 tar -xzf "$TARBALL" -C "$UNPACK"
-PAYLOAD=$(find "$UNPACK" -maxdepth 1 -type d -name 'PeriodicTable-*-linux-x64' | head -1)
+PAYLOAD=$(find "$UNPACK" -maxdepth 1 -type d -name 'PeriodicTable-*-linux-x64' -print -quit)
 
 cp "$PAYLOAD/PeriodicTable"   "$ROOT/usr/lib/periodic-table/"
 cp -a "$PAYLOAD/lib"          "$ROOT/usr/lib/periodic-table/"
@@ -150,5 +150,7 @@ OUT="$SRC/dist/${FULLNAME}.deb"
 dpkg-deb --build --root-owner-group "$ROOT" "$OUT"
 
 echo "==> 完成: $OUT"
-dpkg-deb --info "$OUT" | head -20
+# 注意：不要用 head/sed 截断 dpkg-deb 输出——head 关闭管道会让 dpkg-deb 收到
+# SIGPIPE，配合 set -o pipefail 使脚本以 141 退出（包其实已成功构建）。
+dpkg-deb --info "$OUT"
 ls -lh "$OUT"
