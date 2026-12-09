@@ -185,6 +185,13 @@ jobs:
           cp packaging/linux/periodic-table.desktop "$PKG/"
           chmod +x "$PKG/PeriodicTable" "$PKG"/*.sh
 
+          # 指令集基线：主程序不能含 AVX/BMI/FMA，否则老 CPU（Haswell 之前）
+          # 启动即 SIGILL。CMakeLists.txt 必须用 -march=x86-64 而不是 native。
+          bash packaging/scripts/wsl-isa-audit.sh "$PKG"
+
+          # 冒烟测试：启动 + 字体自检 + 离屏出图
+          bash tests/smoke-test.sh "$PKG"
+
           tar -czf "dist/$NAME.tar.gz" -C dist "$NAME"
           echo "Packaged: dist/$NAME.tar.gz"
 
