@@ -39,6 +39,9 @@ public:
     static void flush();
 
     static QString logFilePath();
+    // 当前日志文件字节数；文件不存在时返回 0。
+    // 用于 --diag 只输出本次运行新增的内容，避免打印上一次运行的旧记录。
+    static qint64 logFileSizeSafe();
     static bool isReady();
 
     // 链式：PTLog::info() << "x" << 1;

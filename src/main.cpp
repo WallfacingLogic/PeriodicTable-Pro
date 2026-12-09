@@ -59,14 +59,22 @@ int main(int argc, char **argv) {
     PTLog::info() << "日志文件:" << PTLog::logFilePath();
 
     // --diag：只输出环境诊断后退出（老系统排障用，无需图形界面）
+    //
+    // 注意：这里只打印"本次运行"写下的内容。日志是追加写、且会跨次保留，
+    // 早先直接把整个 app.log 读出来输出，用户会看到上一次运行的时间戳和
+    // 参数，误以为程序没生效。所以先记下当前字节数，之后只读新增部分。
     if (args.contains("--diag")) {
+        const qint64 logOffset = PTLog::logFileSizeSafe();
         PTLog::diag();
         PTLog::checkFonts();
         PTLog::flush();
         QTextStream out(stdout);
         QFile f(PTLog::logFilePath());
-        if (f.open(QIODevice::ReadOnly | QIODevice::Text))
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            if (!f.seek(qMin(logOffset, f.size())))
+                f.seek(0);
             out << QString::fromUtf8(f.readAll());
+        }
         return 0;
     }
 

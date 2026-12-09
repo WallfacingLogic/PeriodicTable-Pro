@@ -20,8 +20,7 @@
   导入表已核对：33 个 DLL 全部是系统 DLL / api-ms-win-*，没有 Qt6*.dll、没有 MSVC 运行时 DLL。
 
   重新构建：
-    build\win-configure.bat      # 用 C:\QtStatic\Qt\6.12.0\msvc2019_64 配置
-    build\win-build.bat          # 编译
+    packaging\scripts\win-build.bat      # 配置 + 编译（用 C:\QtStatic\Qt\6.12.0\msvc2019_64）
 
   注意：静态 Qt kit 用的是 /MT 静态 CRT，CMake 必须带
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
@@ -86,16 +85,39 @@
     packaging/scripts/wsl-xcb-228.sh          # 真实 xcb 出图
     packaging/scripts/wsl-font-isolation.sh   # 目标机无字体场景
     packaging/scripts/wsl-final-accept.sh     # 解压后 ./run.sh --check
+    packaging/scripts/wsl-isa-audit.sh        # 指令集基线（防 AVX 溢出）
 
   静态检查：
-    objdump -p PeriodicTable | grep 'DLL Name'      # Linux 看 ELF NEEDED
-    objdump -T <每个 .so> | grep GLIBC_ | sort -uV  # 最高需求不得超 2.28
+    objdump -p PeriodicTable | grep NEEDED            # ELF 依赖
+    objdump -T <每个 .so> | grep GLIBC_ | sort -uV    # 最高需求不得超 2.28
+    packaging/scripts/wsl-isa-audit.sh <包目录>        # 指令集基线
 
-六、打包脚本（WSL Kali 中跑，root）
+六、指令集基线（老 CPU 会 SIGILL，务必确认）
+
+  CMakeLists.txt 里 Release 的 -march 必须是 x86-64，不能用 native。
+
+  原因：构建机是 i5-13500H（AVX2/BMI/FMA），native 会把这些指令编进
+  主程序。老 UOS 办公机若 CPU 早于 2013 年的 Haswell，程序一启动就
+  SIGILL 闪退，日志都来不及写。
+
+  实测证据：
+    旧包（-march=native） qemu -cpu Nehalem -> Illegal instruction, rc=132
+    新包（-march=x86-64）  qemu -cpu Nehalem -> rc=0，字体自检 4/4
+
+  复现与复核：
+    objdump -d --no-show-raw-insn PeriodicTable | grep -cE '%ymm'    # 必须 0
+    bash packaging/scripts/wsl-isa-audit.sh dist解压后的包目录
+
+  自带库里的 libQt6Gui/libgcrypt 有 AVX 指令属正常——上游用 cpuid
+  运行时派发，不含 AVX 的 CPU 会走 SSE 分支，已实测通过。
+
+七、打包脚本（WSL Kali 中跑，root）
 
   packaging/scripts/wsl-mount-chroot.sh      挂载 chroot 的 proc/sys/dev
   packaging/scripts/wsl-build-focal.sh       在 focal chroot 里编译
   packaging/scripts/wsl-package-focal.sh     组包 + 三道自动校验
   packaging/scripts/wsl-make-tar.sh          打 tar.gz 到 dist/
+  packaging/scripts/wsl-isa-audit.sh         指令集基线审计（发版前必跑）
+  packaging/scripts/wsl-audit-tar.sh         tar 包完整性（CRLF/权限/体积）
 
   WSL 重启后必须先跑 wsl-mount-chroot.sh，否则 chroot 里没有 /proc。

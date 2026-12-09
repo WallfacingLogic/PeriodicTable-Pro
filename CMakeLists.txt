@@ -86,9 +86,18 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 )
 
 # 发布优化
+#
+# 绝对不要用 -march=native。构建机是 i5-13500H（支持 AVX2/BMI/FMA），
+# native 会把这台机器专属的指令编进二进制，拿到老机器上直接 SIGILL：
+#   实测 qemu -cpu Nehalem 运行 -> Illegal instruction (rc=132)
+# 老统信 UOS 的办公机大量是 Haswell 之前或国产低功耗平台，必须用基线。
+#
+# 基线选 x86-64（SSE2，2003 年起所有 x86_64 CPU 都有），不用 v2/v3：
+# 这是 UI 程序，瓶颈在绘制不在 SIMD，基线带来的性能差异可以忽略。
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-O3>)
-    target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-march=native>)
+    target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-march=x86-64>)
+    target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-mtune=generic>)
     target_compile_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-flto=auto>)
     target_link_options(${PROJECT_NAME} PRIVATE $<$<CONFIG:Release>:-flto=auto>)
 endif()

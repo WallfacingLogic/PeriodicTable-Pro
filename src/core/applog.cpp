@@ -230,6 +230,14 @@ QString PTLog::logFilePath()
     return c.isEmpty() ? QStringLiteral("(无可用日志路径)") : c.first();
 }
 
+qint64 PTLog::logFileSizeSafe()
+{
+    const QString p = logFilePath();
+    if (p.isEmpty() || p.startsWith(QLatin1Char('('))) return 0;
+    QFileInfo fi(p);
+    return fi.exists() ? fi.size() : 0;
+}
+
 void PTLog::log(Level lv, const QString &msg)
 {
     if (lv < minLevel()) return;

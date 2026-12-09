@@ -20,45 +20,50 @@ C++ / Qt6 桌面应用：118 元素专业数据、现代玻璃拟态 UI、搜索
 ├── resources/              # 图标、qrc 资源、Windows 版本信息
 ├── packaging/
 │   ├── linux/              # Linux 便携包启动器（run.sh / install-user.sh）
-│   └── scripts/            # Linux 发布脚本（4 个，见下）
-│   └── windows/           # Windows 发布脚本（1 个）
+│   ├── scripts/            # 构建与验证脚本（见下）
+│   └── windows/            # Windows 发布脚本
 ├── docs/                   # 文档、发布说明
 ├── tests/                  # 测试
 └── dist/                   # 发布产物（gitignored）
 ```
 
-## 发布脚本（精简后共 5 个）
+## 发布脚本
 
 | 脚本 | 用途 |
 |------|------|
-| `packaging/scripts/release-linux.sh` | Linux 一条龙：chroot 构建 → 打包 → 验证 |
-| `packaging/scripts/chroot-build.sh` | chroot 内编译（gcc-9，供 release-linux 调用） |
-| `packaging/scripts/chroot-package-v105-full.sh` | chroot 内打包 112 个自带库（供 release-linux 调用） |
-| `packaging/scripts/verify.sh` | 独立验证：依赖/GLIBC/渲染冒烟 |
-| `packaging/windows/release-windows.ps1` | Windows 一条龙：配置 → 编译 → 签名 → 打包 |
+| `packaging/scripts/win-build.bat` | Windows 静态单文件构建（MSVC + 静态 Qt） |
+| `packaging/scripts/wsl-build-focal.sh` | Linux 在 focal chroot 内编译（gcc-9 + Qt 6.2.4） |
+| `packaging/scripts/wsl-package-focal.sh` | Linux 组包：Qt + 系统库 + 中文字体 + run.sh |
+| `packaging/scripts/wsl-make-tar.sh` | 打出 `dist/*.tar.gz` |
+| `packaging/scripts/wsl-final-accept.sh` | 最终验收：解压后用 glibc 2.28 跑 `run.sh --check` |
+| `packaging/scripts/wsl-isa-audit.sh` | 指令集基线审计，防止 `-march=native` 混入 |
+| `packaging/scripts/verify.sh` | 独立验证：依赖 / GLIBC / 渲染冒烟 |
+| `packaging/scripts/build-deb.sh` | 构建 `.deb`（CI 使用） |
+
+完整构建与验证流程见 [`packaging/BUILD-1.0.6.md`](packaging/BUILD-1.0.6.md)。
 
 ## 构建
 
 ### Windows 静态单文件（推荐）
-```powershell
-# 需要 C:\QtStatic\install（MSVC 静态 Qt）
-cmake -B build -DSTATIC_QT=ON -DCMAKE_PREFIX_PATH=C:\QtStatic\install
-cmake --build build --config Release
-# 产物: build/Release/PeriodicTable.exe（零依赖单文件）
+```bat
+packaging\scripts\win-build.bat
 ```
-
-### Windows 动态 Qt
-```powershell
-cmake -B build -DCMAKE_PREFIX_PATH=C:\Qt\6.12.0\msvc2022_64
-cmake --build build --config Release
-```
+用 `C:\QtStatic\Qt\6.12.0\msvc2019_64`（静态 Qt）+ `/MT` 静态 CRT，
+产物 `PeriodicTable.exe` 零依赖，导入表里只有系统 DLL。
 
 ### Linux（UOS / Deepin 兼容）
 在 focal chroot（glibc 2.31, gcc-9）内构建，产物 max GLIBC ≤ 2.28：
 ```bash
-# 见 packaging/scripts/chroot-build.sh 与 chroot-package-v105-full.sh
-# 产物: dist/PeriodicTable-1.0.5-linux-x64.tar.gz（112 个自带库，解压即用）
+packaging/scripts/wsl-mount-chroot.sh      # WSL 重启后必须先跑
+packaging/scripts/wsl-build-focal.sh       # 编译
+packaging/scripts/wsl-package-focal.sh     # 组包
+packaging/scripts/wsl-make-tar.sh          # 出 tar.gz
 ```
+
+**兼容性注意**：`CMakeLists.txt` 的 Release 编译选项必须是 `-march=x86-64`
+（SSE2 基线），不能用 `-march=native`。构建机是 i5-13500H，native 会把
+AVX2/BMI/FMA 编进二进制，老 UOS 办公机直接 SIGILL。发版前用
+`wsl-isa-audit.sh` 复核主程序的 AVX/BMI/FMA 计数必须为 0。
 
 ## 运行参数
 | 参数 | 说明 |
