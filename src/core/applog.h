@@ -2,119 +2,72 @@
 #define APPLOG_H
 
 #include <QString>
-#include <QFile>
-#include <QTextStream>
-#include <QMutex>
-#include <QDateTime>
-#include <QStandardPaths>
-#include <QDir>
+#include <QStringList>
 
-// 轻量应用日志：线程安全，写入 ~/.cache/periodic-table/app.log
-// Linux 自包含包由 run.sh 设置 PT_LOG_FILE 可覆盖路径。
-// 用法：PTLog::info("启动") << "detail"; 或 PTLog::log(PTLog::Info, "msg");
+// 轻量应用日志模块（线程安全、可崩溃捕获、老系统友好）
+//
+// 日志路径优先级：
+//   1. 环境变量 PT_LOG_FILE
+//   2. $XDG_CACHE_HOME/periodic-table/app.log
+//   3. $HOME/.cache/periodic-table/app.log
+//   4. <可执行文件目录>/logs/app.log      （HOME 不可写的老系统/U盘场景）
+//   5. /tmp/periodic-table-<uid>/app.log  （最后兜底）
+//
+// 环境变量：
+//   PT_LOG_LEVEL     0=Debug 1=Info 2=Warn 3=Error，默认 1
+//   PT_LOG_TO_STDERR 1=同时输出到 stderr（命令行排查用）
+//   PT_LOG_FILE      覆盖日志文件路径（run.sh 会设置）
+//
+// 用法：PTLog::info() << "启动" << 123;  或  PTLog::log(PTLog::Info, "msg");
 class PTLog {
 public:
     enum Level { Debug = 0, Info = 1, Warn = 2, Error = 3 };
 
-    static void init() {
-        QMutexLocker lk(&mutex());
-        if (initialized()) return;
-        QString path = qEnvironmentVariable("PT_LOG_FILE");
-        if (path.isEmpty()) {
-            const QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-            const QString dir = base.isEmpty() ? QDir::homePath() + "/.cache/periodic-table"
-                                               : base + "/periodic-table";
-            QDir().mkpath(dir);
-            path = dir + "/app.log";
-        }
-        file().setFileName(path);
-        if (file().open(QIODevice::Append | QIODevice::Text)) {
-            stream().setDevice(&file());
-            s_init = true;
-            // 轮转：超过 2MB 时截断为尾部 512KB
-            if (file().size() > 2 * 1024 * 1024) {
-                file().close();
-                QString bak = path + ".old";
-                QFile::remove(bak);
-                QFile::rename(path, bak);
-                if (file().open(QIODevice::Append | QIODevice::Text)) {
-                    stream().setDevice(&file());
-                }
-            }
-        }
-    }
+    // 初始化日志文件；重复调用安全。返回是否成功打开。
+    static bool init();
+    // 安装崩溃处理器（SIGSEGV/SIGABRT/SIGBUS/SIGFPE/SIGILL + Windows 未处理异常）。
+    // 崩溃时把回退栈写入日志，便于在用户机器上定位老系统问题。
+    static void installCrashHandler();
+    // 记录一次完整环境快照（系统/Qt/glibc/显示/字体/路径），--diag 与启动时调用。
+    static void diag();
+    // 字体自检：判定中文字形是否真的可用（缺字时界面会全变方框但不报错）。
+    static void checkFonts();
 
-    static void log(Level lv, const QString &msg) {
-        QMutexLocker lk(&mutex());
-        if (!initialized()) { init_locked(); }
-        if (!s_init) return;
-        const char *tag = lv == Debug ? "DBG" : lv == Info ? "INF" : lv == Warn ? "WRN" : "ERR";
-        stream() << QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss.zzz")
-                 << " [" << tag << "] " << msg << "\n";
-        stream().flush();
-    }
+    static void log(Level lv, const QString &msg);
+    static void setLevel(Level lv);
+    static Level level();
+    static void flush();
 
-    // 链式：PTLog::info("x") << " y";
+    static QString logFilePath();
+    static bool isReady();
+
+    // 链式：PTLog::info() << "x" << 1;
     class Line {
     public:
-        Line(Level lv) : m_lv(lv), m_first(true) {}
+        explicit Line(Level lv) : m_lv(lv) {}
         ~Line() { PTLog::log(m_lv, m_buf); }
-        template <typename T> Line &operator<<(const T &v) {
-            if (!m_first) m_buf += ' ';
-            m_buf += QString::number(v);
-            m_first = false;
-            return *this;
-        }
         Line &operator<<(const QString &s) { append(s); return *this; }
         Line &operator<<(const char *s) { append(QString::fromUtf8(s)); return *this; }
+        Line &operator<<(const QByteArray &s) { append(QString::fromUtf8(s)); return *this; }
+        // 列表要放在模板之前显式匹配，否则会被当成数字去 QString::number
+        Line &operator<<(const QStringList &l) { append(l.join(QLatin1Char(' '))); return *this; }
+        template <typename T> Line &operator<<(const T &v) {
+            append(QString::number(v));
+            return *this;
+        }
     private:
         void append(const QString &s) {
-            if (!m_first) m_buf += ' ';
+            if (!m_buf.isEmpty()) m_buf += ' ';
             m_buf += s;
-            m_first = false;
         }
         Level m_lv;
-        bool m_first;
         QString m_buf;
     };
 
     static Line debug() { return Line(Debug); }
-    static Line info() { return Line(Info); }
-    static Line warn() { return Line(Warn); }
+    static Line info()  { return Line(Info); }
+    static Line warn()  { return Line(Warn); }
     static Line error() { return Line(Error); }
-
-    static QString logFilePath() {
-        if (!file().fileName().isEmpty()) return file().fileName();
-        QString path = qEnvironmentVariable("PT_LOG_FILE");
-        if (path.isEmpty()) {
-            const QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-            path = (base.isEmpty() ? QDir::homePath() + "/.cache" : base) + "/periodic-table/app.log";
-        }
-        return path;
-    }
-
-private:
-    static bool initialized() { return s_init; }
-    static void init_locked() {
-        // 已持锁调用
-        QString path = qEnvironmentVariable("PT_LOG_FILE");
-        if (path.isEmpty()) {
-            const QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-            const QString dir = base.isEmpty() ? QDir::homePath() + "/.cache/periodic-table"
-                                               : base + "/periodic-table";
-            QDir().mkpath(dir);
-            path = dir + "/app.log";
-        }
-        file().setFileName(path);
-        if (file().open(QIODevice::Append | QIODevice::Text)) {
-            stream().setDevice(&file());
-            s_init = true;
-        }
-    }
-    static QFile &file() { static QFile f; return f; }
-    static QTextStream &stream() { static QTextStream s; return s; }
-    static QMutex &mutex() { static QMutex m; return m; }
-    static bool s_init;
 };
 
 #endif // APPLOG_H

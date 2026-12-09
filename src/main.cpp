@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QElapsedTimer>
 #include <QTextStream>
+#include <cstdio>
 #include "mainwindow.h"
 #include "applog.h"
 
@@ -22,8 +23,17 @@ static void ptMessageHandler(QtMsgType type, const QMessageLogContext &ctx, cons
 }
 
 int main(int argc, char **argv) {
+    // 日志先于 QApplication 初始化：即使 Qt 库/平台插件加载失败也有据可查。
     PTLog::init();
+    PTLog::installCrashHandler();
     qInstallMessageHandler(ptMessageHandler);
+
+    // 早期崩溃也留痕：记录动态库加载前的环境
+    if (qEnvironmentVariableIsSet("PT_LOG_EARLY")) {
+        PTLog::info() << "==== 进程启动（Qt 加载前）====";
+        PTLog::info() << "参数:" << QString::fromLocal8Bit(
+            argc > 0 ? argv[0] : "");
+    }
 
     QApplication a(argc, argv);
     a.setStyle("Fusion");
@@ -36,18 +46,37 @@ int main(int argc, char **argv) {
     a.setWindowIcon(QIcon(":/resources/PeriodicTable.png"));
 #endif
     a.setApplicationName("PeriodicTable Pro");
-    a.setApplicationVersion("1.0.5");
+    a.setApplicationVersion("1.0.6");
+
+    const QStringList args = a.arguments();
 
     PTLog::info() << "==== 启动 ====";
     PTLog::info() << "版本" << a.applicationVersion()
                   << "Qt" << qVersion()
                   << "机器" << QSysInfo::prettyProductName()
                   << "内核" << QSysInfo::kernelVersion();
-    PTLog::info() << "参数:" << a.arguments().join(' ');
+    PTLog::info() << "参数:" << args.join(' ');
     PTLog::info() << "日志文件:" << PTLog::logFilePath();
+
+    // --diag：只输出环境诊断后退出（老系统排障用，无需图形界面）
+    if (args.contains("--diag")) {
+        PTLog::diag();
+        PTLog::checkFonts();
+        PTLog::flush();
+        QTextStream out(stdout);
+        QFile f(PTLog::logFilePath());
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text))
+            out << QString::fromUtf8(f.readAll());
+        return 0;
+    }
+
     PTLog::info() << "平台插件:" << qEnvironmentVariable("QT_QPA_PLATFORM")
                   << "DISPLAY=" << qEnvironmentVariable("DISPLAY")
                   << "WAYLAND=" << qEnvironmentVariable("WAYLAND_DISPLAY");
+
+    // 字体自检：老系统最常见的问题是中文全变方框而程序不报错。
+    // 每次启动都做一次（毫秒级），失败时日志里会明确写出来。
+    PTLog::checkFonts();
 
     MainWindow w;
 #ifdef Q_OS_WIN
@@ -55,7 +84,6 @@ int main(int argc, char **argv) {
 #else
     w.setWindowIcon(QIcon(":/resources/PeriodicTable.png"));
 #endif
-    const QStringList args = a.arguments();
     // 调试：--size WxH 指定窗口尺寸，验证不同尺寸下的布局
     {
         const int si = args.indexOf("--size");

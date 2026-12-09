@@ -1,0 +1,27 @@
+# 换行符策略：Linux 脚本必须保持 LF，否则解压到 UOS 后报
+#   /usr/bin/env: 'bash\r': No such file or directory
+# Windows 的 .bat 必须保持 CRLF，否则 cmd 解析多行命令会错乱。
+
+* text=auto
+
+# Linux 侧：强制 LF
+*.sh        text eol=lf
+*.desktop   text eol=lf
+*.py        text eol=lf
+Dockerfile  text eol=lf
+
+# Windows 侧：强制 CRLF
+*.bat       text eol=crlf
+*.cmd       text eol=crlf
+*.ps1       text eol=crlf
+
+# 二进制：不做任何转换
+*.png       binary
+*.ico       binary
+*.ttc       binary
+*.ttf       binary
+*.zip       binary
+*.tar.gz    binary
+*.exe       binary
+*.so        binary
+*.dll       binary

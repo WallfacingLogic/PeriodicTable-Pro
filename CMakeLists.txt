@@ -6,7 +6,7 @@ if(STATIC_QT AND MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-project(PeriodicTable VERSION 1.0.5 LANGUAGES CXX)
+project(PeriodicTable VERSION 1.0.6 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
