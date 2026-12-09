@@ -48,7 +48,15 @@ cp -a "$PAYLOAD/fonts"        "$ROOT/usr/lib/periodic-table/"
 [ -d "$PAYLOAD/plugins" ] && cp -a "$PAYLOAD/plugins" "$ROOT/usr/lib/periodic-table/"
 cp "$PAYLOAD/run.sh"          "$ROOT/usr/lib/periodic-table/"
 chmod +x "$ROOT/usr/lib/periodic-table/run.sh"
-cp "$PAYLOAD/README.md"       "$ROOT/usr/share/doc/periodictable-pro/README.md"
+# README 命名各版本不一：包内可能叫 README.md、PORTABLE-README.md，
+# 也可能压根没带。这里逐个探测，都没有就用源码树里的，最后才跳过。
+for cand in "$PAYLOAD/README.md" "$PAYLOAD/PORTABLE-README.md" "$SRC/docs/PORTABLE-README.md" "$SRC/README.md"; do
+  if [ -f "$cand" ]; then
+    cp "$cand" "$ROOT/usr/share/doc/periodictable-pro/README.md"
+    echo "    README <- $cand"
+    break
+  fi
+done
 cp "$PAYLOAD/periodic-table.desktop" "$ROOT/usr/share/applications/periodic-table.desktop"
 cp "$PAYLOAD/periodic-table.png"     "$ROOT/usr/share/icons/hicolor/256x256/apps/periodic-table.png"
 
