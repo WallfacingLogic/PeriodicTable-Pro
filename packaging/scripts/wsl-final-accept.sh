@@ -3,7 +3,7 @@
 # 这是用户拿到包后的真实操作路径（解压 → ./run.sh）
 set -e
 GL=/opt/glibc228/root
-TAR="/mnt/c/Projects/C++/元素周期表/dist/PeriodicTable-1.0.6-linux-x64.tar.gz"
+TAR="${1:-/mnt/c/Projects/C++/元素周期表/dist/PeriodicTable-1.0.6-linux-x64.tar.gz}"
 W=/tmp/final-check
 rm -rf "$W"; mkdir -p "$W"
 tar -xzf "$TAR" -C "$W"

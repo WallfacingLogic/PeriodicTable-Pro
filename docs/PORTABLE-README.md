@@ -7,15 +7,15 @@
 ## 方式一：解压即用（最简单）
 
 ```bash
-tar -xzf PeriodicTable-1.0.2-linux-x64.tar.gz
-cd PeriodicTable-1.0.2-linux-x64
+tar -xzf PeriodicTable-1.0.6-linux-x64.tar.gz
+cd PeriodicTable-1.0.6-linux-x64
 ./run.sh
 ```
 
 ## 方式二：用户级安装（推荐，开始菜单可见）
 
 ```bash
-cd PeriodicTable-1.0.2-linux-x64
+cd PeriodicTable-1.0.6-linux-x64
 ./install-user.sh
 ```
 

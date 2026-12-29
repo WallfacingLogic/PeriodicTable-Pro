@@ -1,6 +1,8 @@
 #!/bin/bash
+# tar 包完整性审计：行尾 / 权限位 / 体积 / 最高 GLIBC 需求
+# 用法: wsl-audit-tar.sh [解压后的包目录]（默认 /tmp/verify-tar/PeriodicTable-1.0.6-linux-x64）
 set -e
-cd /tmp/verify-tar/PeriodicTable-1.0.6-linux-x64
+cd "${1:-/tmp/verify-tar/PeriodicTable-1.0.6-linux-x64}"
 echo "=== 行尾检查 ==="
 for f in run.sh install-user.sh uninstall-user.sh periodic-table.desktop; do
   if [ -f "$f" ]; then
